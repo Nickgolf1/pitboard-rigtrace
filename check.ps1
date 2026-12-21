@@ -29,13 +29,13 @@ Check 'starts Rig Trace from the same folder' ($rig -ne 0)
 Check 'opens its strip' ($me -ne 0)
 $a = Rect $rig; $b = Rect $me
 "rig $($a.L),$($a.T),$($a.Rt),$($a.B)  strip $($b.L),$($b.T),$($b.Rt),$($b.B)"
-Check 'attached underneath at the same width' ($b.L -eq $a.L -and $b.Rt -eq $a.Rt -and $b.T -eq $a.B + 2)
+Check 'attached just underneath at the same width' ($b.L -eq $a.L -and $b.Rt -eq $a.Rt -and $b.T -eq $a.B + 8)
 Check 'visible' ([W]::IsWindowVisible($me))
 Shot 'start' 180 300 520 120
 for ($i = 0; $i -lt 30; $i++) { Start-Sleep 1; if ($i % 6 -eq 5) { Shot "race$i" 180 300 520 120 } }
 [void][W]::SetWindowPos($rig, 0, 100, 60, 720, 285, 0x14); Start-Sleep 1
 $a = Rect $rig; $b = Rect $me
-Check 'follows a move and resize' ($b.L -eq 100 -and $b.Rt -eq 820 -and $b.T -eq $a.B + 2 -and ($b.B - $b.T) -eq 93)
+Check 'follows a move and resize' ($b.L -eq 100 -and $b.Rt -eq 820 -and $b.T -eq $a.B + 12 -and ($b.B - $b.T) -eq 93)
 Shot 'large' 80 40 760 420
 $ex = [W]::GetWindowLongPtr($rig, -20).ToInt64()
 [void][W]::SetWindowLongPtr($rig, -20, [IntPtr]($ex -bor 0x20)); Start-Sleep 1

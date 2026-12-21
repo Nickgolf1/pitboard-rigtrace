@@ -68,6 +68,7 @@ type Engineer struct {
 	flatSince       float64
 	gapSaid         [2]float64 // last gap told: ahead, behind
 	tipSaid         map[int]int
+	tyreT, tyreW    [4]float64 // last ones read out
 }
 
 func newEngineer(r *Radio, cfg func() Config, st *Store) *Engineer {
@@ -357,9 +358,11 @@ func (e *Engineer) lapDone(f *Frame, now float64) {
 	if f.Race {
 		if !f.Checkered {
 			e.raceLap(f, now, t, pb)
+			e.report(f, now)
 		}
 		return
 	}
+	e.report(f, now)
 	switch {
 	case t <= 15:
 	case !e.pendClean:
@@ -419,6 +422,36 @@ func (e *Engineer) raceLap(f *Frame, now, t float64, pb bool) {
 	if len(m) > 0 {
 		e.r.say(now, "engineer", pNormal, "lap", 50, m)
 	}
+}
+
+// report gives fuel and tyres every few laps without being asked, half a cycle apart so they don't pile up.
+func (e *Engineer) report(f *Frame, now float64) {
+	n := e.cfg().ReportEvery
+	if n < 1 {
+		return
+	}
+	if f.Lap%n == 0 && e.fuel(f).Known {
+		e.r.say(now, "engineer", pNormal, "rfuel", 90, e.fuelLine(f))
+	}
+	// iRacing only measures tyres in the pits, so don't read out numbers that haven't moved
+	if f.Lap%n == n/2 && f.TyreTemp[0] > 1 && (f.TyreTemp != e.tyreT || f.TyreWear != e.tyreW) {
+		e.tyreT, e.tyreW = f.TyreTemp, f.TyreWear
+		e.r.say(now, "engineer", pNormal, "rtyres", 90, e.tyreLine(f))
+	}
+}
+
+func (e *Engineer) tyreLine(f *Frame) []frag {
+	m := e.line("tyres", fDeg(int((f.TyreTemp[0]+f.TyreTemp[1])/2)), fDeg(int((f.TyreTemp[2]+f.TyreTemp[3])/2)))
+	lo := 2.0
+	for _, w := range f.TyreWear {
+		if w > 0 {
+			lo = math.Min(lo, w)
+		}
+	}
+	if lo < 2 {
+		m = append(m, e.line("tyreleft", fPct(int(lo*100)))...)
+	}
+	return m
 }
 
 // tip names the corner costing most time. The same corner isn't repeated lap after lap unless asked.
@@ -987,17 +1020,7 @@ func (e *Engineer) answer(q string) []frag {
 		}
 		return e.line("lastwas", fLap(f.LastLap))
 	case is("tyre", "tire"):
-		m := e.line("tyres", fDeg(int((f.TyreTemp[0]+f.TyreTemp[1])/2)), fDeg(int((f.TyreTemp[2]+f.TyreTemp[3])/2)))
-		lo := 2.0
-		for _, w := range f.TyreWear {
-			if w > 0 {
-				lo = math.Min(lo, w)
-			}
-		}
-		if lo < 2 {
-			m = append(m, e.line("tyreleft", fPct(int(lo*100)))...)
-		}
-		return m
+		return e.tyreLine(f)
 	case is("long", "left", "remaining", "to go"):
 		if f.LapsLeft >= 0 {
 			return e.line("left", fLaps(f.LapsLeft))

@@ -520,6 +520,16 @@ func (x *ui) menu() {
 		}
 		flip(ch, t, c.GapEvery == n, func(c *Config) { c.GapEvery = n })
 	}
+	re := b.sub(ch, "Fuel and tyre reports")
+	for _, n := range []int{1, 2, 4, 6, 10, 0} {
+		t := fmt.Sprintf("Every %d laps", n)
+		if n == 0 {
+			t = "Only when it matters"
+		} else if n == 1 {
+			t = "Every lap"
+		}
+		flip(re, t, c.ReportEvery == n, func(c *Config) { c.ReportEvery = n })
+	}
 	pl := b.sub(ch, "Time lost in a pit stop")
 	for _, v := range []float64{20, 25, 30, 35, 45, 60, 80} {
 		flip(pl, fmt.Sprintf("%.0f seconds", v), c.PitLoss == v, func(c *Config) { c.PitLoss = v })
@@ -575,10 +585,14 @@ func (x *ui) menu() {
 		go func() {
 			got := learnButton(8 * time.Second)
 			if got != "" {
-				a.change(func(c *Config) { c.Talk = got })
+				a.change(func(c *Config) { c.Talk, c.Mic = got, true }) // no use without the microphone
 			}
 			a.mu.Lock()
-			a.say("Push to talk: "+talkName(a.conf.Talk), 4)
+			if got == "" {
+				a.say("Didn't see a button. Try again", 5)
+			} else {
+				a.say("Hold "+talkName(got)+" and ask, like \"how's my fuel\"", 8)
+			}
 			a.mu.Unlock()
 		}()
 	})

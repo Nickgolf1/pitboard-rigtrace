@@ -15,12 +15,12 @@ func TestPlace(t *testing.T) {
 		top   int32
 		k     float64
 	}{
-		{"below", rect{1000, 900, 1480, 1090}, false, 1092, 1},
-		{"above", rect{1000, 900, 1480, 1090}, true, 836, 1},
-		{"no room below", rect{1000, 1250, 1480, 1440}, false, 1186, 1},
-		{"no room above", rect{1000, 0, 1480, 190}, true, 192, 1},
-		{"wide", rect{0, 600, 640, 750}, false, 752, 1},
-		{"large", rect{0, 600, 720, 885}, false, 887, 1.5},
+		{"below", rect{1000, 900, 1480, 1090}, false, 1098, 1},
+		{"above", rect{1000, 900, 1480, 1090}, true, 830, 1},
+		{"no room below", rect{1000, 1250, 1480, 1440}, false, 1180, 1},
+		{"no room above", rect{1000, 0, 1480, 190}, true, 198, 1},
+		{"wide", rect{0, 600, 640, 750}, false, 758, 1},
+		{"large", rect{0, 600, 720, 885}, false, 897, 1.5},
 	} {
 		r, k := place(c.rig, scr, c.above)
 		if r.T != c.top || k != c.k || r.L != c.rig.L || r.R != c.rig.R {

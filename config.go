@@ -18,6 +18,7 @@ type Config struct {
 	LapTimes       bool    `json:"lapTimes"`
 	QuietInCorners bool    `json:"quietInCorners"`
 	GapEvery       int     `json:"gapEvery"`
+	ReportEvery    int     `json:"reportEvery"` // laps between fuel and tyre reports, 0 off
 	PitLoss        float64 `json:"pitLoss"`
 	BrakeBeep      bool    `json:"brakeBeep"`
 	BrakeLead      float64 `json:"brakeLead"`
@@ -37,7 +38,7 @@ type Config struct {
 }
 
 func defaults() Config {
-	return Config{AutoUpdate: true, EngineerVoice: "Mack", SpotterVoice: "Kip", Swear: 1, RadioSound: true, Spotter: true, Engineer: true, Coach: true, LapTimes: true, QuietInCorners: true, GapEvery: 1, PitLoss: 35, BrakeLead: 0.6, Rate: 0, Volume: 100}
+	return Config{AutoUpdate: true, EngineerVoice: "Mack", SpotterVoice: "Kip", Swear: 1, RadioSound: true, Spotter: true, Engineer: true, Coach: true, LapTimes: true, QuietInCorners: true, GapEvery: 1, ReportEvery: 4, PitLoss: 35, BrakeLead: 0.6, Rate: 0, Volume: 100}
 }
 
 func (c *Config) tidy() {
@@ -46,6 +47,7 @@ func (c *Config) tidy() {
 	lim(&c.Rate, -5, 7)
 	lim(&c.Volume, 0, 100)
 	lim(&c.GapEvery, 0, 20)
+	lim(&c.ReportEvery, 0, 20)
 	c.PitLoss = max(5, min(200, c.PitLoss))
 	c.BrakeLead = max(0.2, min(2, c.BrakeLead))
 	if len(c.Driver) > 40 {

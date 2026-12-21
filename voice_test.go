@@ -29,7 +29,7 @@ func TestPack(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.f.Close()
-	if !p.has([]string{"One.", "two"}) || p.has([]string{"three"}) {
+	if p.resolve([]unit{{"One. two", [][]string{{"One."}, {"two"}}}}) == nil || p.resolve([]unit{{"three", [][]string{{"three"}}}}) != nil {
 		t.Error("index is wrong")
 	}
 	for _, radio := range []bool{false, true} {

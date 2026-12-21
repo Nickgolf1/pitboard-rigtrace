@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // Practice laps where the sim's flag behaves in different ways. Only a real deletion may be mentioned.
 func TestDeletedLaps(t *testing.T) {
@@ -22,7 +25,7 @@ func TestDeletedLaps(t *testing.T) {
 				case "invalid":
 					del++
 				case "lap":
-					if len(m.Clips) > 2 && m.Clips[2] == "but it won't count." {
+					if strings.Contains(m.Text, "won't count") {
 						wont++
 					}
 				}

@@ -12,7 +12,7 @@ func TestEveryLineIsRecorded(t *testing.T) {
 		v bool
 	}{{lines, true}, {spotLines, false}} {
 		have := map[string]bool{}
-		for _, c := range clipsFor(tb.m, tb.v) {
+		for _, c := range allClips(tb.m, tb.v) {
 			have[c] = true
 		}
 		args := []frag{fPos(7), fGap(1.4), fLaps(3)}
@@ -31,10 +31,8 @@ func TestEveryLineIsRecorded(t *testing.T) {
 				s := newScript(int64(lv))
 				for i := 0; i < 12; i++ {
 					fs := s.pick(tb.m, id, lv, args...)
-					for _, c := range clips(fs) {
-						if !have[c] {
-							t.Errorf("%s: no recording of %q", id, c)
-						}
+					if resolve(units(fs), func(c string) bool { return have[c] }) == nil {
+						t.Errorf("%s: no recording of %q", id, show(fs))
 					}
 					if x := show(fs); strings.Contains(x, "..") || strings.Contains(x, "  ") {
 						t.Errorf("untidy: %q", x)
@@ -53,5 +51,41 @@ func TestWords(t *testing.T) {
 		if a != b {
 			t.Errorf("%q, want %q", a, b)
 		}
+	}
+}
+
+// In a normal race nearly everything should come out as whole sentences.
+func TestWholeSentences(t *testing.T) {
+	have := map[string]bool{}
+	for _, tb := range []map[string]line{lines, spotLines} {
+		for _, c := range allClips(tb, true) {
+			have[c] = true
+		}
+	}
+	sp := &fakeSpeaker{}
+	cfg := defaults()
+	cfg.Swear = 2
+	r := &Radio{sp: sp, cfg: func() Config { return cfg }}
+	e := newEngineer(r, r.cfg, &Store{})
+	d := newDemo()
+	seen, whole, all := 0, 0, 0
+	for i := 0; i < 50*860; i++ {
+		f := d.step(0.02)
+		sp.now = d.t
+		e.tick(f, d.t)
+		for ; seen < r.seq; seen++ {
+			for _, u := range r.log[len(r.log)-(r.seq-seen)].Units {
+				all++
+				if have[u.Full] {
+					whole++
+				} else {
+					t.Log("stitched:", u.Full)
+				}
+			}
+		}
+	}
+	t.Logf("%d of %d sentences are single recordings", whole, all)
+	if whole*100 < all*85 {
+		t.Error("too much is stitched together")
 	}
 }

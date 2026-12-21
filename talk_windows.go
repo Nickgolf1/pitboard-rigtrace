@@ -9,7 +9,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -151,8 +150,8 @@ func (t *talker) run() {
 			t.mu.Lock()
 			p := t.packs[name]
 			t.mu.Unlock()
-			if p != nil && p.has(j.m.Clips) {
-				s, err := p.render(j.m.Clips, j.c.Volume, j.c.RadioSound)
+			if cs := p.resolve(j.m.Units); cs != nil {
+				s, err := p.render(cs, j.c.Volume, j.c.RadioSound)
 				if err == nil {
 					err = w.play(s, p.Rate)
 				}
@@ -168,7 +167,7 @@ func (t *talker) run() {
 		if j.m.Who == "spotter" {
 			rate += 2
 		}
-		t.win.say(strings.Join(j.m.Clips, " "), name, rate, j.c.Volume)
+		t.win.say(j.m.words(), name, rate, j.c.Volume)
 		t.playing.Store(false)
 	}
 }

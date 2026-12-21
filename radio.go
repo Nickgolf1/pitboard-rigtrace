@@ -15,7 +15,7 @@ const (
 
 type Msg struct {
 	Text    string
-	Clips   []string
+	Units   []unit
 	Who     string // spotter, engineer, you
 	At      float64
 	Key     string
@@ -24,15 +24,25 @@ type Msg struct {
 	Expires float64
 	Soft    bool // spotter reminder: waits its turn instead of interrupting
 	again   bool
+	frags   []frag
 }
 
 // length is roughly how long the message takes to say, in seconds.
 func (m *Msg) length() float64 {
 	n := 0
-	for _, c := range m.Clips {
-		n += len(c)
+	for _, u := range m.Units {
+		n += len(u.Full)
 	}
-	return 0.5 + float64(n)*0.056 + 0.06*float64(len(m.Clips))
+	return 0.4 + float64(n)*0.056 + 0.15*float64(len(m.Units))
+}
+
+// words is the message as one string, for voices that read text.
+func (m *Msg) words() string {
+	var o []string
+	for _, u := range m.Units {
+		o = append(o, u.Full)
+	}
+	return strings.Join(o, " ")
 }
 
 type Speaker interface {
@@ -57,7 +67,7 @@ type Radio struct {
 func (r *Radio) say(now float64, who string, prio int, key string, ttl float64, fs []frag) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	m := Msg{Text: show(fs), Clips: clips(fs), Who: who, Key: key, Prio: prio, Made: now, Expires: now + ttl}
+	m := Msg{Text: show(fs), Units: units(fs), frags: fs, Who: who, Key: key, Prio: prio, Made: now, Expires: now + ttl}
 	m.Soft = who == "spotter" && strings.HasPrefix(m.Text, "Still")
 	keep := r.q[:0]
 	for _, x := range r.q { // newer news replaces older news on the same subject

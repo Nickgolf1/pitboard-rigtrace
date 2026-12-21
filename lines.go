@@ -44,7 +44,7 @@ func clampI(n, a, b int) int { return max(a, min(b, n)) }
 // ---- values ----
 
 func one(text, say string) frag { return frag{text, []string{say + "."}, true} }
-func unit(n, lo, hi int, name string) frag {
+func counted(n, lo, hi int, name string) frag {
 	n = clampI(n, lo, hi)
 	s := name
 	if n != 1 {
@@ -53,11 +53,11 @@ func unit(n, lo, hi int, name string) frag {
 	return one(fmt.Sprintf("%d %s", n, s), words(n)+" "+s)
 }
 func fPos(n int) frag    { n = clampI(n, 1, 60); return one(fmt.Sprintf("P%d", n), "P "+words(n)) }
-func fLaps(n int) frag   { return unit(n, 1, 99, "lap") }
-func fLitres(n int) frag { return unit(n, 1, 120, "litre") }
-func fSecs(n int) frag   { return unit(n, 1, 120, "second") }
-func fMins(n int) frag   { return unit(n, 1, 120, "minute") }
-func fMetres(n int) frag { return unit((n+2)/5*5, 5, 60, "metre") }
+func fLaps(n int) frag   { return counted(n, 1, 99, "lap") }
+func fLitres(n int) frag { return counted(n, 1, 120, "litre") }
+func fSecs(n int) frag   { return counted(n, 1, 120, "second") }
+func fMins(n int) frag   { return counted(n, 1, 120, "minute") }
+func fMetres(n int) frag { return counted((n+2)/5*5, 5, 60, "metre") }
 func fNum(n int) frag    { n = clampI(n, 0, 60); return one(fmt.Sprint(n), words(n)) }
 func fPct(n int) frag {
 	n = clampI(n, 0, 100)
@@ -220,7 +220,7 @@ var lines = map[string]line{
 	"nodamage":  {[]string{"Car looks fine from here."}, nil},
 	"yesdamage": {[]string{"There's some damage on the car."}, []string{"She's a bit fucked, but she'll run."}},
 	"nogap":     {[]string{"No gap for you there. Clear air."}, []string{"There's fuck all there. Clear air."}},
-	"fuel":      {[]string{"{0}|in the tank. That's about|{1}"}, nil},
+	"fuel":      {[]string{"{0}|in the tank.|That's about|{1}"}, nil},
 	"energy":    {[]string{"Energy for about|{0}"}, nil},
 	"fuelonly":  {[]string{"{0}|in the tank. Give me a full lap and I'll have your usage."}, nil},
 	"short":     {[]string{"We're short by|{0}"}, []string{"We're short by|{0}|Which is a bit shit."}},
@@ -355,9 +355,196 @@ func show(fs []frag) string {
 	}
 	return b.String()
 }
-func clips(fs []frag) (o []string) {
-	for _, f := range fs {
-		o = append(o, f.Say...)
+
+// unit is one sentence. Full is the recording to use when there is one: the whole sentence in a single breath.
+// Otherwise it is put together from Pieces.
+type unit struct {
+	Full   string
+	Pieces [][]string
+}
+
+// units splits a message into sentences.
+func units(fs []frag) []unit {
+	var o []unit
+	var full string
+	var ps [][]string
+	for i, f := range fs {
+		t := strings.Join(f.Say, " ")
+		ps = append(ps, f.Say)
+		end := i == len(fs)-1
+		if f.Value && !end && !fs[i+1].Value && fs[i+1].Text[0] >= 'a' && fs[i+1].Text[0] <= 'z' {
+			t = strings.TrimSuffix(t, ".") // the sentence carries on after the number
+		} else if strings.IndexByte(".!?", t[len(t)-1]) >= 0 {
+			end = true
+		}
+		if full != "" {
+			full += " "
+		}
+		full += t
+		if end {
+			o = append(o, unit{full, ps})
+			full, ps = "", nil
+		}
 	}
+	return o
+}
+
+// resolve picks the smoothest set of recordings a voice has for these sentences. nil if it can't say them.
+func resolve(us []unit, has func(string) bool) []string {
+	var o []string
+	for _, u := range us {
+		if has(u.Full) {
+			o = append(o, u.Full)
+			continue
+		}
+		for _, p := range u.Pieces {
+			if j := strings.Join(p, " "); has(j) {
+				o = append(o, j)
+				continue
+			}
+			for _, c := range p {
+				if !has(c) {
+					return nil
+				}
+				o = append(o, c)
+			}
+		}
+	}
+	return o
+}
+
+// slotKinds says what goes in the gaps of each line, so whole sentences can be recorded ahead of time.
+var slotKinds = map[string]string{
+	"podium": "pos", "finish": "pos", "inc": "num", "inclimit": "num num", "puncture": "wheel", "damagesecs": "secs", "wear": "pct wheel", "wearlow": "pct wheel",
+	"warmer": "deg", "cooler": "deg", "fast": "near", "up": "pos", "down": "pos", "pressure": "tenth", "fuelshort": "amount laps", "fuellow": "laps", "need": "amount",
+	"mins": "mins", "togo": "laps", "best": "lap", "lap": "lap", "goodlap": "lap", "offlap": "lap near", "notclean": "lap", "gapA": "gap", "gapAup": "gap tenth", "gapAcatch": "gap laps",
+	"gapAdown": "gap tenth", "gapB": "gap", "gapBup": "gap tenth", "gapBdown": "gap", "early": "corner tenth metres", "late": "corner tenth", "slowmid": "corner tenth kph",
+	"power": "corner tenth metres", "spread": "corner tenth", "fuel": "litres laps", "energy": "laps", "fuelonly": "litres", "short": "amount", "stop": "laps amount", "stay": "laps",
+	"rejoin": "pos", "pos": "pos", "posclass": "pos pos", "yourbest": "lap", "ideal": "lap", "lastwas": "lap", "tyres": "deg deg", "tyreleft": "pct", "left": "span", "weather": "deg deg",
+}
+
+func domain(k string) (o []frag) {
+	n := func(a, b, st int, f func(int) frag) {
+		for i := a; i <= b; i += st {
+			o = append(o, f(i))
+		}
+	}
+	gap := func(t int) frag { return fGap(float64(t) / 10) }
+	switch k {
+	case "pos":
+		n(1, 40, 1, fPos)
+	case "num":
+		n(1, 30, 1, fNum)
+	case "wheel":
+		n(0, 3, 1, fWheel)
+	case "secs":
+		n(1, 60, 1, fSecs)
+	case "mins":
+		n(1, 60, 1, fMins)
+	case "pct":
+		n(1, 100, 1, fPct)
+	case "deg":
+		n(5, 115, 1, fDeg)
+	case "tenth":
+		n(1, 12, 1, gap)
+	case "near":
+		n(1, 40, 1, gap)
+	case "gap":
+		n(1, 120, 1, gap)
+	case "laps":
+		n(1, 40, 1, fLaps)
+	case "litres":
+		n(1, 110, 1, fLitres)
+	case "amount":
+		n(1, 40, 1, fLitres)
+		n(1, 30, 1, fPct)
+	case "span":
+		n(1, 40, 1, fLaps)
+		n(1, 60, 1, fMins)
+	case "corner":
+		n(1, 22, 1, fCorner)
+	case "metres":
+		n(5, 60, 5, fMetres)
+	case "kph":
+		n(1, 30, 1, fKph)
+	case "lap": // the ranges GT and prototype laps fall in; anything else is put together from two recordings
+		n(760, 1300, 1, func(i int) frag { return fLap(float64(i) / 10) })
+		n(2020, 2420, 1, func(i int) frag { return fLap(float64(i) / 10) })
+	default:
+		panic("no such slot " + k)
+	}
+	return o
+}
+
+// sentences lists every whole sentence worth recording: all fillings of a line, up to 300 a sentence.
+func sentences(table map[string]line) []string {
+	set := map[string]bool{}
+	for id, l := range table {
+		kinds := strings.Fields(slotKinds[id])
+		for _, v := range append(append([]string{}, l.clean...), l.rude...) {
+			var sent []string // pieces of the sentence being built
+			flush := func() {
+				if len(sent) == 0 {
+					return
+				}
+				all, size, lapOnly := [][]frag{nil}, 1, false
+				for _, p := range sent {
+					d := []frag{{p, []string{p}, false}}
+					if p[0] == '{' {
+						d = domain(kinds[p[1]-'0'])
+						lapOnly = len(sent) == 1 && kinds[p[1]-'0'] == "lap"
+					}
+					if size *= len(d); size > 300 && !lapOnly {
+						all = nil
+						break
+					}
+					var next [][]frag
+					for _, a := range all {
+						for _, x := range d {
+							next = append(next, append(append([]frag{}, a...), x))
+						}
+					}
+					all = next
+				}
+				for _, a := range all {
+					for _, u := range units(a) {
+						set[u.Full] = true
+					}
+				}
+				sent = nil
+			}
+			ps := strings.Split(v, "|")
+			for i, p := range ps {
+				sent = append(sent, p)
+				if p[0] == '{' {
+					if i+1 < len(ps) && ps[i+1][0] >= 'a' && ps[i+1][0] <= 'z' {
+						continue
+					}
+					flush()
+				} else if strings.IndexByte(".!?", p[len(p)-1]) >= 0 {
+					flush()
+				}
+			}
+			flush()
+		}
+	}
+	o := make([]string, 0, len(set))
+	for c := range set {
+		o = append(o, c)
+	}
+	sort.Strings(o)
+	return o
+}
+
+func allClips(table map[string]line, values bool) []string {
+	set := map[string]bool{}
+	for _, c := range append(clipsFor(table, values), sentences(table)...) {
+		set[c] = true
+	}
+	o := make([]string, 0, len(set))
+	for c := range set {
+		o = append(o, c)
+	}
+	sort.Strings(o)
 	return o
 }

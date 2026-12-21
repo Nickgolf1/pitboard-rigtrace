@@ -25,7 +25,7 @@ type recipe struct {
 }
 
 func recipes() []recipe {
-	eng, spot := clipsFor(lines, true), clipsFor(spotLines, false)
+	eng, spot := allClips(lines, true), allClips(spotLines, false)
 	return []recipe{
 		{"Mack", false, "calm, British", map[string]float64{"bm_george": 0.45, "bm_fable": 0.3, "am_michael": 0.25}, "en-gb", 1.12, eng},
 		{"Jess", false, "sharp, British", map[string]float64{"bf_emma": 0.65, "af_heart": 0.35}, "en-gb", 1.12, eng},
@@ -86,13 +86,11 @@ func openPack(path string) (*pack, error) {
 	return p, nil
 }
 
-func (p *pack) has(cs []string) bool {
-	for _, c := range cs {
-		if _, ok := p.Clips[c]; !ok {
-			return false
-		}
+func (p *pack) resolve(us []unit) []string {
+	if p == nil {
+		return nil
 	}
-	return len(cs) > 0
+	return resolve(us, func(c string) bool { _, ok := p.Clips[c]; return ok })
 }
 
 var (

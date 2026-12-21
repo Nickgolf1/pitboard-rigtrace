@@ -959,7 +959,7 @@ func (e *Engineer) answer(q string) []frag {
 	switch {
 	case is("repeat", "say again"):
 		if m := e.r.last; m != nil {
-			return []frag{{m.Text, m.Clips, false}}
+			return m.frags
 		}
 		return e.line("nothing")
 	case is("quiet", "shut up", "stop talking"):

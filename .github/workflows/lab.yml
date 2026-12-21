@@ -15,6 +15,8 @@ jobs:
         with: { python-version: '3.11' }
       - run: |
           pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install -q 'numpy<2' cython wheel 'setuptools<81'
+          pip install -q --no-build-isolation pkuseg==0.0.25
           pip install -q chatterbox-tts kokoro-onnx==0.4.9 scipy soundfile faster-whisper
           B=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
           curl -sSfL -o kokoro.onnx $B/kokoro-v1.0.onnx

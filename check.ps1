@@ -44,6 +44,10 @@ $p.Refresh()
 $cpu = $p.TotalProcessorTime.TotalSeconds; Start-Sleep 10; $p.Refresh()
 "memory $([math]::Round($p.PrivateMemorySize64/1MB,1)) MB private, $([math]::Round($p.WorkingSet64/1MB,1)) MB working set; processor $([math]::Round(($p.TotalProcessorTime.TotalSeconds-$cpu)*10,2))% of one core"
 Rename-Item "$dir\Pitboard for Rig Trace.exe" 'Pitboard for Rig Trace.exe.old'
+[void][W]::PostMessage($me, 0x312, 1, 0); Start-Sleep 1
+Check 'hides with the shortcut' (-not [W]::IsWindowVisible($me))
+[void][W]::PostMessage($me, 0x312, 1, 0); Start-Sleep 1
+Check 'comes back with the shortcut' ([W]::IsWindowVisible($me))
 Check 'can be replaced while running' (Test-Path "$dir\Pitboard for Rig Trace.exe.old")
 Check 'still running' (-not $p.HasExited)
 [void][W]::PostMessage($rig, 0x10, 0, 0); Start-Sleep 6; $p.Refresh()

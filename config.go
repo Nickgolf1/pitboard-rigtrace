@@ -30,6 +30,7 @@ type Config struct {
 	Volume         int     `json:"volume"`
 	Mic            bool    `json:"mic"`
 	HideStrip      bool    `json:"hideStrip"`
+	HideIdle       bool    `json:"hideIdle"` // hide when not in the car
 	AutoUpdate     bool    `json:"autoUpdate"`
 	Above          bool    `json:"above"` // sit above Rig Trace instead of below
 	X              int     `json:"x"`     // only used when Rig Trace isn't running
@@ -38,7 +39,7 @@ type Config struct {
 }
 
 func defaults() Config {
-	return Config{AutoUpdate: true, EngineerVoice: "Mack", SpotterVoice: "Kip", Swear: 1, RadioSound: true, Spotter: true, Engineer: true, Coach: true, LapTimes: true, QuietInCorners: true, GapEvery: 1, ReportEvery: 4, PitLoss: 35, BrakeLead: 0.6, Rate: 0, Volume: 100}
+	return Config{AutoUpdate: true, HideIdle: true, EngineerVoice: "Mack", SpotterVoice: "Kip", Swear: 1, RadioSound: true, Spotter: true, Engineer: true, Coach: true, LapTimes: true, QuietInCorners: true, GapEvery: 1, ReportEvery: 4, PitLoss: 35, BrakeLead: 0.6, Rate: 0, Volume: 100}
 }
 
 func (c *Config) tidy() {

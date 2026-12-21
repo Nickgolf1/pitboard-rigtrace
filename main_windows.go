@@ -95,6 +95,7 @@ type ui struct {
 	rigGone    time.Time
 	lastRig    rect
 	drag       bool
+	lastBusy   time.Time
 	dragAt     point
 	dragFrom   rect
 	tick       int
@@ -202,6 +203,9 @@ func (x *ui) run() {
 	}
 	x.taskbar = uint32(call(u32, "RegisterWindowMessageW", uintptr(unsafe.Pointer(wstr("TaskbarCreated")))))
 	x.tray(0)
+	if call(u32, "RegisterHotKey", x.hwnd, 1, 1|2|0x4000, 'H') == 0 {
+		log.Print("Ctrl+Alt+H is used by another program")
+	}
 	call(u32, "SetTimer", x.hwnd, 1, 33, 0)
 	if x.a.conf.AutoUpdate && repo != "" {
 		go x.checkUpdate(false)
@@ -261,6 +265,9 @@ func wndProc(h, m, w, l uintptr) uintptr {
 			u.a.change(func(c *Config) { c.X, c.Y = int(u.pos.L), int(u.pos.T) })
 		}
 		return 0
+	case 0x312: // Ctrl+Alt+H
+		u.a.change(func(c *Config) { c.HideStrip = !c.HideStrip })
+		return 0
 	case wmClose:
 		call(u32, "DestroyWindow", h)
 		return 0
@@ -309,6 +316,7 @@ func (x *ui) follow() {
 	a := x.a
 	a.mu.Lock()
 	c, demoOn, live := a.conf, a.demo != nil, a.live
+	driving := live && a.eng.pf.Driving
 	hint := a.hint
 	if a.now() > a.hintUntil {
 		hint = ""
@@ -327,6 +335,12 @@ func (x *ui) follow() {
 		return
 	}
 	alpha, through, want := byte(222), false, !c.HideStrip
+	if driving || hint != "" {
+		x.lastBusy = time.Now()
+	}
+	if c.HideIdle && time.Since(x.lastBusy) > 3*time.Second {
+		want = false
+	}
 	if x.rig != 0 {
 		var r rect
 		call(u32, "GetWindowRect", x.rig, uintptr(unsafe.Pointer(&r)))
@@ -599,7 +613,8 @@ func (x *ui) menu() {
 	flip(mi, "No button, say \"engineer\" first", c.Talk == "", func(c *Config) { c.Talk = "" })
 	b.line(root)
 	flip(root, "Sit above Rig Trace", c.Above, func(c *Config) { c.Above = !c.Above })
-	flip(root, "Voices only, hide this strip", c.HideStrip, func(c *Config) { c.HideStrip = !c.HideStrip })
+	flip(root, "Hide strip, voices only    Ctrl+Alt+H", c.HideStrip, func(c *Config) { c.HideStrip = !c.HideStrip })
+	flip(root, "Hide strip when not driving", c.HideIdle, func(c *Config) { c.HideIdle = !c.HideIdle })
 	b.item(root, "Demo race", demoOn, a.toggleDemo)
 	up := b.sub(root, "Updates (version "+version+")")
 	flip(up, "Update automatically", c.AutoUpdate, func(c *Config) { c.AutoUpdate = !c.AutoUpdate })

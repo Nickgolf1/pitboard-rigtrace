@@ -1,0 +1,47 @@
+# Every change on main is tested, built and released. Installed copies pick it up by themselves.
+name: Release
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: false
+      - run: go test -v -run "Fetch|Voices|Update|LMU|EVO|IRacing" .
+      - run: ./check.ps1
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots
+          retention-days: 7
+  release:
+    needs: windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: false
+      - run: go test .
+      - name: Build and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: |
+          V="0.3.${{ github.run_number }}"
+          go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=$V -X main.repo=$GITHUB_REPOSITORY" -o Pitboard.exe .
+          printf '{"version":"%s","sha256":"%s"}' "$V" "$(sha256sum Pitboard.exe | cut -d' ' -f1)" > version.json
+          gh release create "v$V" Pitboard.exe version.json --target "$GITHUB_SHA" --title "Pitboard $V" --generate-notes

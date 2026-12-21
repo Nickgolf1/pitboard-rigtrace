@@ -1,0 +1,592 @@
+// Pitboard for Rig Trace: a spotter, race engineer and lap coach that lives on the Rig Trace overlay.
+package main
+
+import (
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"runtime/debug"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
+var (
+	gdi     = syscall.NewLazyDLL("gdi32.dll")
+	shell   = syscall.NewLazyDLL("shell32.dll")
+	procs   = map[string]*syscall.LazyProc{}
+	ownName = "PitboardForRigTrace"
+)
+
+const rigClass = "RigTraceOnlyWindow"
+
+func call(d *syscall.LazyDLL, n string, a ...uintptr) uintptr { // UI thread only
+	p := procs[n]
+	if p == nil {
+		p = d.NewProc(n)
+		procs[n] = p
+	}
+	r, _, _ := p.Call(a...)
+	return r
+}
+
+type point struct{ X, Y int32 }
+type message struct {
+	hwnd           uintptr
+	msg            uint32
+	wparam, lparam uintptr
+	time           uint32
+	pt             point
+	_              uint32
+}
+type wndClass struct {
+	style                    uint32
+	proc                     uintptr
+	extra, wndExtra          int32
+	inst, icon, cursor, back uintptr
+	menu, name               *uint16
+}
+type monitorInfo struct {
+	size       uint32
+	full, work rect
+	flags      uint32
+}
+type notifyIcon struct {
+	size             uint32
+	hwnd             uintptr
+	id, flags, msg   uint32
+	icon             uintptr
+	tip              [128]uint16
+	state, stateMask uint32
+	info             [256]uint16
+	version          uint32
+	title            [64]uint16
+	infoFlags        uint32
+	guid             [16]byte
+	balloon          uintptr
+}
+type paintStruct struct {
+	hdc             uintptr
+	erase           int32
+	rc              rect
+	restore, update int32
+	_               [32]byte
+}
+
+type ui struct {
+	a          *App
+	hwnd, rig  uintptr
+	inst       uintptr
+	taskbar    uint32
+	ops        []op
+	pos        rect
+	scale      float64
+	shown      bool
+	through    bool
+	alpha      byte
+	fonts      map[[2]int]uintptr
+	rigSeen    bool
+	rigGone    time.Time
+	lastRig    rect
+	drag       bool
+	dragAt     point
+	dragFrom   rect
+	tick       int
+	rigPath    string
+	voiceNames []string
+	updating   atomic.Bool
+	restart    atomic.Bool // start the new version once this one has closed
+}
+
+var u *ui
+
+func findRig() uintptr { return call(u32, "FindWindowW", uintptr(unsafe.Pointer(wstr(rigClass))), 0) }
+
+// rigFile looks for the Rig Trace program in the same folder as this one.
+func rigFile() string {
+	me, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	es, _ := os.ReadDir(filepath.Dir(me))
+	for _, e := range es {
+		n := strings.ToLower(e.Name())
+		if strings.HasSuffix(n, ".exe") && !strings.HasPrefix(n, "pitboard") && strings.Contains(strings.NewReplacer(" ", "", "-", "", "_", "").Replace(n), "rigtrace") {
+			return filepath.Join(filepath.Dir(me), e.Name())
+		}
+	}
+	return ""
+}
+
+func main() {
+	runtime.LockOSThread()
+	debug.SetGCPercent(50)
+	call(u32, "SetProcessDPIAware")
+	if h := call(u32, "FindWindowW", uintptr(unsafe.Pointer(wstr(ownName))), 0); h != 0 {
+		return // already running
+	}
+	st := newStore()
+	if f, err := os.Create(filepath.Join(st.dir, "log.txt")); err == nil {
+		log.SetOutput(f)
+		defer f.Close()
+	}
+	a := &App{store: st, conf: st.config(), quit: make(chan struct{}), start: time.Now()}
+	a.open = func(n string, h int) memory {
+		if m := openShm(n, h); m != nil {
+			return m
+		}
+		return nil
+	}
+	a.radio = &Radio{sp: newSpeaker(), cfg: a.config}
+	a.eng = newEngineer(a.radio, a.config, st)
+	a.eng.beep = beep
+	if slices.Contains(os.Args[1:], "-demo") {
+		a.demo = newDemo()
+	}
+	u = &ui{a: a, fonts: map[[2]int]uintptr{}, scale: 1, rigPath: rigFile(), voiceNames: voices()}
+	if findRig() == 0 {
+		if u.rigPath != "" {
+			if err := exec.Command(u.rigPath).Start(); err != nil {
+				log.Print("starting Rig Trace: ", err)
+				a.say("Couldn't start Rig Trace. Start it yourself and I'll attach", 15)
+			}
+		} else {
+			a.say("Put me in the same folder as Rig Trace, or start it and I'll attach", 15)
+		}
+	}
+	go a.loop()
+	go a.input(pressed, startMic, stopMic)
+	u.run()
+	a.stop()
+	a.radio.sp.Stop()
+	stopMic()
+	time.Sleep(120 * time.Millisecond)
+	if u.restart.Load() {
+		if exe, err := os.Executable(); err == nil {
+			if err := exec.Command(exe).Start(); err != nil {
+				log.Print("restarting: ", err)
+			}
+		}
+	}
+}
+
+const (
+	wmDestroy, wmPaint, wmClose, wmTimer    = 0x02, 0x0F, 0x10, 0x113
+	wmMouseMove, wmLDown, wmLUp, wmRUp      = 0x200, 0x201, 0x202, 0x205
+	wmErase, wmTray, wmContext              = 0x14, 0x8001, 0x7B
+	exLayered, exTopmost, exTool, exNoFocus = 0x80000, 0x8, 0x80, 0x08000000
+	exThrough                               = 0x20
+	gwlEx                                   = ^uintptr(19) // -20
+	minusOne                                = ^uintptr(0)
+)
+
+func (x *ui) run() {
+	x.inst = call(k32, "GetModuleHandleW", 0)
+	name := wstr(ownName)
+	wc := wndClass{proc: syscall.NewCallback(wndProc), inst: x.inst, name: name, cursor: call(u32, "LoadCursorW", 0, 32512), icon: call(u32, "LoadIconW", x.inst, 1)}
+	call(u32, "RegisterClassW", uintptr(unsafe.Pointer(&wc)))
+	x.hwnd = call(u32, "CreateWindowExW", exLayered|exTopmost|exTool|exNoFocus, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(name)), 0x80000000, 0, 0, 480, stripH, 0, 0, x.inst, 0)
+	runtime.KeepAlive(name)
+	if x.hwnd == 0 {
+		log.Print("couldn't create the strip window")
+		return
+	}
+	x.taskbar = uint32(call(u32, "RegisterWindowMessageW", uintptr(unsafe.Pointer(wstr("TaskbarCreated")))))
+	x.tray(0)
+	call(u32, "SetTimer", x.hwnd, 1, 33, 0)
+	if x.a.conf.AutoUpdate && repo != "" {
+		go x.checkUpdate(false)
+	}
+	var m message
+	for int32(call(u32, "GetMessageW", uintptr(unsafe.Pointer(&m)), 0, 0, 0)) > 0 {
+		call(u32, "TranslateMessage", uintptr(unsafe.Pointer(&m)))
+		call(u32, "DispatchMessageW", uintptr(unsafe.Pointer(&m)))
+	}
+}
+
+func (x *ui) tray(action uintptr) {
+	n := notifyIcon{hwnd: x.hwnd, id: 1, flags: 1 | 2 | 4, msg: wmTray, icon: call(u32, "LoadIconW", x.inst, 1)}
+	n.size = uint32(unsafe.Sizeof(n))
+	t, _ := syscall.UTF16FromString("Pitboard: spotter and engineer")
+	copy(n.tip[:], t)
+	call(shell, "Shell_NotifyIconW", action, uintptr(unsafe.Pointer(&n)))
+}
+
+func wndProc(h, m, w, l uintptr) uintptr {
+	switch uint32(m) {
+	case wmPaint:
+		u.paint()
+		return 0
+	case wmErase:
+		return 1
+	case wmTimer:
+		u.follow()
+		return 0
+	case wmRUp:
+		u.menu()
+		return 0
+	case wmTray:
+		if l == wmRUp || l == wmLUp {
+			u.menu()
+		}
+		return 0
+	case wmLDown:
+		if u.rig == 0 { // attached strips move with Rig Trace; on its own it can be dragged
+			call(u32, "GetCursorPos", uintptr(unsafe.Pointer(&u.dragAt)))
+			u.drag, u.dragFrom = true, u.pos
+			call(u32, "SetCapture", h)
+		}
+		return 0
+	case wmMouseMove:
+		if u.drag {
+			var p point
+			call(u32, "GetCursorPos", uintptr(unsafe.Pointer(&p)))
+			dx, dy := p.X-u.dragAt.X, p.Y-u.dragAt.Y
+			u.move(rect{u.dragFrom.L + dx, u.dragFrom.T + dy, u.dragFrom.R + dx, u.dragFrom.B + dy}, u.scale)
+		}
+		return 0
+	case wmLUp:
+		if u.drag {
+			u.drag = false
+			call(u32, "ReleaseCapture")
+			u.a.change(func(c *Config) { c.X, c.Y = int(u.pos.L), int(u.pos.T) })
+		}
+		return 0
+	case wmClose:
+		call(u32, "DestroyWindow", h)
+		return 0
+	case wmDestroy:
+		u.tray(2)
+		call(u32, "PostQuitMessage", 0)
+		return 0
+	case u.taskbarMsg():
+		u.tray(0)
+		return 0
+	}
+	return call(u32, "DefWindowProcW", h, m, w, l)
+}
+func (x *ui) taskbarMsg() uint32 {
+	if x.taskbar == 0 {
+		return 0xFFFFFFFF
+	}
+	return x.taskbar
+}
+
+func (x *ui) screenFor(r rect) rect {
+	mi := monitorInfo{}
+	mi.size = uint32(unsafe.Sizeof(mi))
+	m := call(u32, "MonitorFromRect", uintptr(unsafe.Pointer(&r)), 2)
+	call(u32, "GetMonitorInfoW", m, uintptr(unsafe.Pointer(&mi)))
+	return mi.full
+}
+
+func (x *ui) move(r rect, scale float64) {
+	if r == x.pos && scale == x.scale {
+		return
+	}
+	resized := r.w() != x.pos.w() || r.h() != x.pos.h()
+	x.pos, x.scale = r, scale
+	call(u32, "SetWindowPos", x.hwnd, minusOne, uintptr(r.L), uintptr(r.T), uintptr(r.w()), uintptr(r.h()), 0x10)
+	if resized {
+		c := uintptr(10*scale + 0.5)
+		call(u32, "SetWindowRgn", x.hwnd, call(gdi, "CreateRoundRectRgn", 0, 0, uintptr(r.w()+1), uintptr(r.h()+1), c, c), 1)
+		x.ops = nil
+	}
+}
+
+// follow runs about 30 times a second: it copies Rig Trace's position, size, opacity, lock and visibility.
+func (x *ui) follow() {
+	x.tick++
+	a := x.a
+	a.mu.Lock()
+	c, demoOn, live := a.conf, a.demo != nil, a.live
+	hint := a.hint
+	if a.now() > a.hintUntil {
+		hint = ""
+	}
+	a.mu.Unlock()
+	if x.rig != 0 && call(u32, "IsWindow", x.rig) == 0 {
+		x.rig, x.rigGone = 0, time.Now()
+	}
+	if x.rig == 0 && x.tick%10 == 1 {
+		if x.rig = findRig(); x.rig != 0 {
+			x.rigSeen = true
+		}
+	}
+	if x.rig == 0 && x.rigSeen && time.Since(x.rigGone) > 3*time.Second { // Rig Trace was closed, so close too
+		call(u32, "DestroyWindow", x.hwnd)
+		return
+	}
+	alpha, through, want := byte(222), false, !c.HideStrip
+	if x.rig != 0 {
+		var r rect
+		call(u32, "GetWindowRect", x.rig, uintptr(unsafe.Pointer(&r)))
+		visible := call(u32, "IsWindowVisible", x.rig) != 0
+		if r.w() > 50 && r.h() > 30 && r.L > -30000 {
+			x.lastRig = r
+		}
+		if x.lastRig.w() > 0 {
+			p, s := place(x.lastRig, x.screenFor(x.lastRig), c.Above)
+			x.move(p, s)
+		}
+		var key, fl uint32
+		if call(u32, "GetLayeredWindowAttributes", x.rig, uintptr(unsafe.Pointer(&key)), uintptr(unsafe.Pointer(&alpha)), uintptr(unsafe.Pointer(&fl))) == 0 || fl&2 == 0 || alpha < 40 {
+			alpha = 222
+		}
+		through = call(u32, "GetWindowLongPtrW", x.rig, gwlEx)&exThrough != 0
+		want = want && (visible || demoOn || hint != "") && x.lastRig.w() > 0
+	} else if !x.drag {
+		l, t := int32(c.X), int32(c.Y)
+		if l == 0 && t == 0 {
+			sw, sh := int32(call(u32, "GetSystemMetrics", 0)), int32(call(u32, "GetSystemMetrics", 1))
+			l, t = sw/2-240, sh*3/4
+		}
+		x.move(rect{l, t, l + 480, t + stripH}, 1)
+	}
+	if alpha != x.alpha {
+		x.alpha = alpha
+		call(u32, "SetLayeredWindowAttributes", x.hwnd, 0, uintptr(alpha), 2)
+	}
+	if through != x.through {
+		x.through = through
+		ex := uintptr(exLayered | exTopmost | exTool | exNoFocus)
+		if through {
+			ex |= exThrough
+		}
+		call(u32, "SetWindowLongPtrW", x.hwnd, gwlEx, ex)
+	}
+	if want != x.shown {
+		x.shown = want
+		if want {
+			call(u32, "ShowWindow", x.hwnd, 4)
+		} else {
+			call(u32, "ShowWindow", x.hwnd, 0)
+		}
+	}
+	if x.tick%90 == 0 && want { // games can push themselves above other windows
+		call(u32, "SetWindowPos", x.hwnd, minusOne, 0, 0, 0, 0, 0x13)
+	}
+	if !want || x.tick%3 != 0 {
+		return
+	}
+	a.mu.Lock()
+	ops := strip(a.eng, a.radio, hint, a.now(), x.pos.w(), x.scale, live)
+	a.mu.Unlock()
+	if !slices.Equal(ops, x.ops) { // only redraw when something changed
+		x.ops = ops
+		call(u32, "InvalidateRect", x.hwnd, 0, 0)
+	}
+}
+
+func rgb(c uint32) uintptr { return uintptr(c>>16&255 | c&0xFF00 | c&255<<16) }
+
+func (x *ui) font(size int, bold bool) uintptr {
+	w := 400
+	if bold {
+		w = 600
+	}
+	k := [2]int{size, w}
+	if x.fonts[k] == 0 {
+		if len(x.fonts) > 24 { // after lots of resizing
+			for _, f := range x.fonts {
+				call(gdi, "DeleteObject", f)
+			}
+			clear(x.fonts)
+		}
+		x.fonts[k] = call(gdi, "CreateFontW", uintptr(-size), 0, 0, 0, uintptr(w), 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(wstr("Segoe UI"))))
+	}
+	return x.fonts[k]
+}
+
+func (x *ui) paint() {
+	var ps paintStruct
+	dc := call(u32, "BeginPaint", x.hwnd, uintptr(unsafe.Pointer(&ps)))
+	w, h := uintptr(x.pos.w()), uintptr(x.pos.h())
+	mem := call(gdi, "CreateCompatibleDC", dc)
+	bmp := call(gdi, "CreateCompatibleBitmap", dc, w, h)
+	oldB := call(gdi, "SelectObject", mem, bmp)
+	call(gdi, "SetBkMode", mem, 1)
+	oldF := uintptr(0)
+	for i := range x.ops {
+		o := &x.ops[i]
+		r := rect{int32(o.X), int32(o.Y), int32(o.X + o.W), int32(o.Y + o.H)}
+		if o.Text == "" {
+			b := call(gdi, "CreateSolidBrush", rgb(o.Color))
+			call(u32, "FillRect", mem, uintptr(unsafe.Pointer(&r)), b)
+			call(gdi, "DeleteObject", b)
+			continue
+		}
+		f := call(gdi, "SelectObject", mem, x.font(o.Size, o.Bold))
+		if oldF == 0 {
+			oldF = f
+		}
+		call(gdi, "SetTextColor", mem, rgb(o.Color))
+		t := wstr(o.Text)
+		call(u32, "DrawTextW", mem, uintptr(unsafe.Pointer(t)), minusOne, uintptr(unsafe.Pointer(&r)), uintptr(o.Align)|0x4|0x20|0x800|0x8000)
+		runtime.KeepAlive(t)
+	}
+	call(gdi, "BitBlt", dc, 0, 0, w, h, mem, 0, 0, 0xCC0020)
+	if oldF != 0 {
+		call(gdi, "SelectObject", mem, oldF)
+	}
+	call(gdi, "SelectObject", mem, oldB)
+	call(gdi, "DeleteObject", bmp)
+	call(gdi, "DeleteDC", mem)
+	call(u32, "EndPaint", x.hwnd, uintptr(unsafe.Pointer(&ps)))
+}
+
+// ---- right-click menu ----
+
+type menuBuilder struct{ act []func() }
+
+func (b *menuBuilder) item(m uintptr, t string, on bool, f func()) {
+	b.act = append(b.act, f)
+	fl := uintptr(0)
+	if on {
+		fl = 8
+	}
+	p := wstr(t)
+	call(u32, "AppendMenuW", m, fl, uintptr(len(b.act)), uintptr(unsafe.Pointer(p)))
+	runtime.KeepAlive(p)
+}
+func (b *menuBuilder) sub(m uintptr, t string) uintptr {
+	s := call(u32, "CreatePopupMenu")
+	p := wstr(t)
+	call(u32, "AppendMenuW", m, 0x10, s, uintptr(unsafe.Pointer(p)))
+	runtime.KeepAlive(p)
+	return s
+}
+func (b *menuBuilder) line(m uintptr) { call(u32, "AppendMenuW", m, 0x800, 0, 0) }
+
+func talkName(b string) string {
+	var x, y int
+	if n, _ := fmt.Sscanf(b, "joy:%d:%d", &x, &y); n == 2 {
+		return fmt.Sprintf("wheel button %d", y+1)
+	}
+	if n, _ := fmt.Sscanf(b, "key:%d", &x); n == 1 {
+		switch {
+		case x >= 112 && x <= 135:
+			return fmt.Sprintf("F%d", x-111)
+		case x >= 48 && x <= 90:
+			return string(rune(x))
+		}
+		return fmt.Sprintf("key %d", x)
+	}
+	return "not set"
+}
+
+func (x *ui) menu() {
+	a := x.a
+	a.mu.Lock()
+	c, demoOn := a.conf, a.demo != nil
+	a.mu.Unlock()
+	b := &menuBuilder{}
+	root := call(u32, "CreatePopupMenu")
+	flip := func(m uintptr, t string, on bool, f func(*Config)) { b.item(m, t, on, func() { a.change(f) }) }
+	ask := b.sub(root, "Ask the engineer")
+	for _, q := range [][2]string{{"Fuel", "how's my fuel"}, {"Gaps", "what's the gap"}, {"Should I pit?", "should I pit"}, {"Where am I losing time?", "where am I losing time"}, {"Tyres", "how are my tyres"},
+		{"Best lap", "what's my best lap"}, {"Time left", "how long left"}, {"Weather", "how's the weather"}, {"Say again", "say again"}} {
+		b.item(ask, q[0], false, func() { a.mu.Lock(); a.eng.ask(q[1], a.now()); a.mu.Unlock() })
+	}
+	b.line(root)
+	flip(root, "Spotter", c.Spotter, func(c *Config) { c.Spotter = !c.Spotter })
+	flip(root, "Race engineer", c.Engineer, func(c *Config) { c.Engineer = !c.Engineer })
+	co := b.sub(root, "Lap coach")
+	flip(co, "Corner tips in practice", c.Coach, func(c *Config) { c.Coach = !c.Coach })
+	flip(co, "Corner tips in races", c.CoachInRace, func(c *Config) { c.CoachInRace = !c.CoachInRace })
+	flip(co, "Beep before my best lap's braking points", c.BrakeBeep, func(c *Config) { c.BrakeBeep = !c.BrakeBeep })
+	for _, v := range []float64{0.4, 0.6, 0.8, 1.0} {
+		flip(co, fmt.Sprintf("Beep %.1f s early", v), c.BrakeLead == v, func(c *Config) { c.BrakeLead = v })
+	}
+	ch := b.sub(root, "What the engineer says")
+	flip(ch, "Hold chat while I'm braking", c.QuietInCorners, func(c *Config) { c.QuietInCorners = !c.QuietInCorners })
+	flip(ch, "Lap times in races", c.LapTimes, func(c *Config) { c.LapTimes = !c.LapTimes })
+	b.line(ch)
+	for _, n := range []int{1, 2, 3, 5, 0} {
+		t := fmt.Sprintf("Gaps every %d laps", n)
+		if n == 0 {
+			t = "No gap updates"
+		} else if n == 1 {
+			t = "Gaps every lap"
+		}
+		flip(ch, t, c.GapEvery == n, func(c *Config) { c.GapEvery = n })
+	}
+	pl := b.sub(ch, "Time lost in a pit stop")
+	for _, v := range []float64{20, 25, 30, 35, 45, 60, 80} {
+		flip(pl, fmt.Sprintf("%.0f seconds", v), c.PitLoss == v, func(c *Config) { c.PitLoss = v })
+	}
+	vo := b.sub(root, "Voices")
+	pick := func(t string, cur string, set func(*Config, string)) {
+		m := b.sub(vo, t)
+		flip(m, "Windows default", cur == "", func(c *Config) { set(c, "") })
+		for _, v := range x.voiceNames {
+			flip(m, v, cur == v, func(c *Config) { set(c, v) })
+		}
+	}
+	pick("Engineer voice", c.EngineerVoice, func(c *Config, v string) { c.EngineerVoice = v })
+	pick("Spotter voice", c.SpotterVoice, func(c *Config, v string) { c.SpotterVoice = v })
+	vl := b.sub(vo, "Volume")
+	for _, v := range []int{25, 50, 75, 100} {
+		flip(vl, fmt.Sprintf("%d%%", v), c.Volume == v, func(c *Config) { c.Volume = v })
+	}
+	sp := b.sub(vo, "Speed")
+	for i, t := range []string{"Slow", "Normal", "Quick", "Very quick"} {
+		v := []int{-1, 1, 3, 5}[i]
+		flip(sp, t, c.Rate == v, func(c *Config) { c.Rate = v })
+	}
+	b.item(vo, "Test the voices", false, func() {
+		a.mu.Lock()
+		n := a.now()
+		a.radio.say(n, pUrgent, "test", 20, "This is your engineer. Gap ahead 2.3 seconds, you're P4.")
+		a.radio.say(n, pSpotter, "spot", 20, "Car left")
+		a.mu.Unlock()
+	})
+	mi := b.sub(root, "Talk to the engineer")
+	flip(mi, "Listen to my microphone", c.Mic, func(c *Config) { c.Mic = !c.Mic })
+	b.item(mi, "Set push to talk ("+talkName(c.Talk)+")", false, func() {
+		a.mu.Lock()
+		a.say("Press a wheel button or key...", 8)
+		a.mu.Unlock()
+		go func() {
+			got := learnButton(8 * time.Second)
+			if got != "" {
+				a.change(func(c *Config) { c.Talk = got })
+			}
+			a.mu.Lock()
+			a.say("Push to talk: "+talkName(a.conf.Talk), 4)
+			a.mu.Unlock()
+		}()
+	})
+	flip(mi, "No button, say \"engineer\" first", c.Talk == "", func(c *Config) { c.Talk = "" })
+	b.line(root)
+	flip(root, "Sit above Rig Trace", c.Above, func(c *Config) { c.Above = !c.Above })
+	flip(root, "Voices only, hide this strip", c.HideStrip, func(c *Config) { c.HideStrip = !c.HideStrip })
+	b.item(root, "Demo race", demoOn, a.toggleDemo)
+	up := b.sub(root, "Updates (version "+version+")")
+	flip(up, "Update automatically", c.AutoUpdate, func(c *Config) { c.AutoUpdate = !c.AutoUpdate })
+	b.item(up, "Check now", false, func() { go x.checkUpdate(true) })
+	b.line(root)
+	rig := x.rig
+	if rig != 0 {
+		b.item(root, "Exit both", false, func() {
+			call(u32, "PostMessageW", rig, wmClose, 0, 0)
+			call(u32, "DestroyWindow", x.hwnd)
+		})
+	}
+	b.item(root, "Exit spotter and engineer", false, func() { call(u32, "DestroyWindow", x.hwnd) })
+	var p point
+	call(u32, "GetCursorPos", uintptr(unsafe.Pointer(&p)))
+	call(u32, "SetForegroundWindow", x.hwnd)
+	n := int(call(u32, "TrackPopupMenu", root, 0x100|0x2, uintptr(p.X), uintptr(p.Y), 0, x.hwnd, 0))
+	call(u32, "PostMessageW", x.hwnd, 0, 0, 0)
+	call(u32, "DestroyMenu", root)
+	if n > 0 && n <= len(b.act) {
+		b.act[n-1]()
+	}
+}

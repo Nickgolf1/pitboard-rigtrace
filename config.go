@@ -1,0 +1,114 @@
+package main
+
+import (
+	"crypto/sha1"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sync"
+)
+
+type Config struct {
+	Driver         string  `json:"driver"`
+	Spotter        bool    `json:"spotter"`
+	Engineer       bool    `json:"engineer"`
+	Coach          bool    `json:"coach"`
+	CoachInRace    bool    `json:"coachInRace"`
+	LapTimes       bool    `json:"lapTimes"`
+	QuietInCorners bool    `json:"quietInCorners"`
+	GapEvery       int     `json:"gapEvery"`
+	PitLoss        float64 `json:"pitLoss"`
+	BrakeBeep      bool    `json:"brakeBeep"`
+	BrakeLead      float64 `json:"brakeLead"`
+	EngineerVoice  string  `json:"engineerVoice"`
+	SpotterVoice   string  `json:"spotterVoice"`
+	Rate           int     `json:"rate"`
+	Volume         int     `json:"volume"`
+	Mic            bool    `json:"mic"`
+	HideStrip      bool    `json:"hideStrip"`
+	AutoUpdate     bool    `json:"autoUpdate"`
+	Above          bool    `json:"above"` // sit above Rig Trace instead of below
+	X              int     `json:"x"`     // only used when Rig Trace isn't running
+	Y              int     `json:"y"`
+	Talk           string  `json:"talk"` // push to talk: "key:112" or "joy:0:5", empty = say "engineer" first
+}
+
+func defaults() Config {
+	return Config{AutoUpdate: true, Spotter: true, Engineer: true, Coach: true, LapTimes: true, QuietInCorners: true, GapEvery: 1, PitLoss: 35, BrakeLead: 0.6, Rate: 1, Volume: 100}
+}
+
+func (c *Config) tidy() {
+	lim := func(p *int, a, b int) { *p = max(a, min(b, *p)) }
+	lim(&c.Rate, -5, 7)
+	lim(&c.Volume, 0, 100)
+	lim(&c.GapEvery, 0, 20)
+	c.PitLoss = max(5, min(200, c.PitLoss))
+	c.BrakeLead = max(0.2, min(2, c.BrakeLead))
+	if len(c.Driver) > 40 {
+		c.Driver = c.Driver[:40]
+	}
+}
+
+// Store keeps settings and best laps in the user's app data folder.
+type Store struct {
+	mu  sync.Mutex
+	dir string
+}
+
+func newStore() *Store {
+	d, err := os.UserConfigDir()
+	if err != nil {
+		d = "."
+	}
+	d = filepath.Join(d, "Pitboard for Rig Trace")
+	os.MkdirAll(filepath.Join(d, "laps"), 0o755)
+	return &Store{dir: d}
+}
+func (s *Store) write(p string, v any) {
+	if s.dir == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	p = filepath.Join(s.dir, p)
+	if os.WriteFile(p+".tmp", b, 0o644) == nil {
+		os.Rename(p+".tmp", p)
+	}
+}
+func (s *Store) lapFile(k string) string {
+	h := sha1.Sum([]byte(k))
+	return filepath.Join("laps", hex.EncodeToString(h[:8])+".json")
+}
+func (s *Store) save(k string, t *Trace) {
+	if len(k) > 4 && k[:4] == "Demo" {
+		return
+	}
+	s.write(s.lapFile(k), t)
+}
+func (s *Store) load(k string) *Trace {
+	if s.dir == "" {
+		return nil
+	}
+	b, err := os.ReadFile(filepath.Join(s.dir, s.lapFile(k)))
+	if err != nil {
+		return nil
+	}
+	var t Trace
+	if json.Unmarshal(b, &t) != nil || len(t.T) < 2 || len(t.V) != len(t.T) || len(t.B) != len(t.T) || len(t.G) != len(t.T) {
+		return nil
+	}
+	return &t
+}
+func (s *Store) config() Config {
+	c := defaults()
+	if b, err := os.ReadFile(filepath.Join(s.dir, "settings.json")); err == nil {
+		json.Unmarshal(b, &c)
+	}
+	c.tidy()
+	return c
+}

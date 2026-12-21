@@ -154,11 +154,15 @@ func (o *comObj) speak(text string, flags uintptr) uintptr {
 	return hr
 }
 
+func newVoice() (v *comObj, hr uintptr) {
+	hr, _, _ = coCreate.Call(uintptr(unsafe.Pointer(&clsidVoice)), 0, 23, uintptr(unsafe.Pointer(&iidVoice)), uintptr(unsafe.Pointer(&v)))
+	return v, hr
+}
+
 func (s *sapi) run() {
 	runtime.LockOSThread()
 	coInit.Call(0, 0)
-	var v *comObj
-	hr, _, _ := coCreate.Call(uintptr(unsafe.Pointer(&clsidVoice)), 0, 23, uintptr(unsafe.Pointer(&iidVoice)), uintptr(unsafe.Pointer(&v)))
+	v, hr := newVoice()
 	if hr != 0 || v == nil {
 		log.Printf("speech unavailable: 0x%x", hr)
 		for range s.c {

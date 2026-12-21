@@ -114,11 +114,11 @@ func (e *Engineer) tick(f *Frame, now float64) {
 	}
 	if f.Driving && e.greeted != e.key {
 		e.greeted = e.key
-		who := ""
+		who := "Radio"
 		if c.Driver != "" {
-			who = c.Driver + ", "
+			who = c.Driver + ", radio"
 		}
-		e.r.say(now, pNormal, "hello", 20, "%sradio check. %s at %s. I'm with you.", who, orStr(f.SessionName, "Session"), orStr(f.Track, "the track"))
+		e.r.say(now, pNormal, "hello", 20, "%s check. %s at %s. I'm with you.", who, orStr(f.SessionName, "Session"), orStr(f.Track, "the track"))
 	}
 	if c.Spotter {
 		e.sp.tick(f, now, e.r)

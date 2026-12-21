@@ -16,7 +16,7 @@ public static class W {
 }
 '@
 $dir = "$env:RUNNER_TEMP\app"; New-Item -Force -ItemType Directory $dir | Out-Null
-go build -ldflags "-H windowsgui -X main.version=0.0.1" -o "$dir\Pitboard for Rig Trace.exe" .
+go build -ldflags "-H windowsgui -X main.version=99.0.0 -X main.repo=$env:GITHUB_REPOSITORY" -o "$dir\Pitboard for Rig Trace.exe" .
 go build -ldflags "-H windowsgui" -o "$dir\RigTrace-Lite.exe" ./standin
 $script:bad = 0
 function Check($what, $ok) { if ($ok) { "ok    $what" } else { "FAIL  $what"; $script:bad++ } }
@@ -48,5 +48,8 @@ Check 'can be replaced while running' (Test-Path "$dir\Pitboard for Rig Trace.ex
 Check 'still running' (-not $p.HasExited)
 [void][W]::PostMessage($rig, 0x10, 0, 0); Start-Sleep 6; $p.Refresh()
 Check 'closes when Rig Trace closes' ($p.HasExited)
+$v = Get-ChildItem "$env:APPDATA\Pitboard for Rig Trace\voices\*.pbv"
+$v | ForEach-Object { "voice $($_.Name) $([math]::Round($_.Length/1MB,1)) MB" }
+Check 'downloads its own voices' ($v.Count -ge 2)
 '--- log'; Get-Content "$env:APPDATA\Pitboard for Rig Trace\log.txt"
 if ($script:bad) { exit 1 }

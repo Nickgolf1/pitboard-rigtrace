@@ -20,7 +20,7 @@ const (
 	latMin, latMax        = 1.1, 6.0
 )
 
-func (s *Spotter) tick(f *Frame, now float64, r *Radio) {
+func (s *Spotter) tick(f *Frame, now float64, say func(id string)) {
 	on := f.Driving && !f.InPit && f.Speed > 11
 	if !on {
 		if s.active {
@@ -69,8 +69,8 @@ func (s *Spotter) tick(f *Frame, now float64, r *Radio) {
 	settle(&s.l, l)
 	settle(&s.r, rr)
 	nl, nr := s.l.n, s.r.n
-	say := func(t string) {
-		r.say(now, pSpotter, "spot", 1.2, "%s", t)
+	call := func(id string) {
+		say(id)
 		s.saidStill = now
 		s.stills++
 	}
@@ -78,11 +78,11 @@ func (s *Spotter) tick(f *Frame, now float64, r *Radio) {
 		if (nl > 0 || nr > 0) && now-s.saidStill > 3.5+2.5*float64(min(s.stills, 4)) {
 			switch {
 			case nl > 0 && nr > 0:
-				say("Still three wide")
+				call("stillWide")
 			case nl > 0:
-				say("Still there, left")
+				call("stillL")
 			default:
-				say("Still there, right")
+				call("stillR")
 			}
 		}
 		return
@@ -90,26 +90,26 @@ func (s *Spotter) tick(f *Frame, now float64, r *Radio) {
 	s.stills = -1
 	switch {
 	case nl > 0 && nr > 0 && (pl == 0 || pr == 0):
-		say("Three wide, you're in the middle")
+		call("wide")
 	case nl == 0 && nr == 0:
 		if pl > 0 && pr > 0 {
-			say("All clear")
+			call("clear")
 		} else if pl > 0 {
-			say("Clear left")
+			call("clearL")
 		} else {
-			say("Clear right")
+			call("clearR")
 		}
 	case pl > 0 && pr > 0 && nr == 0:
-		say("Clear right, still one left")
+		call("clearRL")
 	case pl > 0 && pr > 0 && nl == 0:
-		say("Clear left, still one right")
+		call("clearLR")
 	case nl > 1 && nl > pl:
-		say("Two cars left")
+		call("left2")
 	case nr > 1 && nr > pr:
-		say("Two cars right")
+		call("right2")
 	case nl > 0 && pl == 0:
-		say("Car left")
+		call("left")
 	case nr > 0 && pr == 0:
-		say("Car right")
+		call("right")
 	}
 }

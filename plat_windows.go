@@ -126,12 +126,12 @@ type sapi struct {
 	busy atomic.Bool
 }
 
-func newSpeaker() Speaker {
+func newSapi() *sapi {
 	s := &sapi{c: make(chan sayCmd, 16)}
 	go s.run()
 	return s
 }
-func (s *sapi) Start(t, v string, r, vol int) {
+func (s *sapi) say(t, v string, r, vol int) {
 	s.busy.Store(true)
 	select {
 	case s.c <- sayCmd{t, v, r, vol, false}:

@@ -158,7 +158,7 @@ func (a *App) loop() {
 				f.Cars = append([]Car(nil), f.Cars...)
 				a.eng.tick(&f, now)
 			} else {
-				a.radio.tick(now, false)
+				a.radio.tick(now, 99, 99)
 			}
 		})
 		last = now

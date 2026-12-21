@@ -1,4 +1,5 @@
 # Every change on main is tested, built and released. Installed copies pick it up by themselves.
+# Voices are only recorded again when a line or a voice recipe changes.
 name: Release
 on:
   push:
@@ -6,31 +7,86 @@ on:
 permissions:
   contents: write
 concurrency: release
+env:
+  GH_TOKEN: ${{ github.token }}
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      voices: ${{ steps.v.outputs.voices }}
+      needed: ${{ steps.v.outputs.needed }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.24', cache: false }
+      - run: go test .
+      - id: v
+        run: |
+          V=$(go run . version)
+          echo "voices=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "voices-$V" >/dev/null 2>&1; then N=false; else N=true; fi
+          echo "needed=$N" >> "$GITHUB_OUTPUT"
+  record:
+    needs: plan
+    if: needs.plan.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      matrix:
+        voice: [Mack, Jess, Kip]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.24', cache: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q kokoro-onnx==0.4.9 faster-whisper scipy num2words
+      - run: |
+          B=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
+          curl -sSfL -o kokoro.onnx $B/kokoro-v1.0.onnx
+          curl -sSfL -o voices.bin $B/voices-v1.0.bin
+          go run . script > script.json
+          mkdir out
+          python voice/make.py script.json ${{ matrix.voice }} out
+          go run . pack out/${{ matrix.voice }}.s16 out/${{ matrix.voice }}.json out/${{ matrix.voice }}.pbv
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voice-${{ matrix.voice }}
+          path: out/*.pbv
+          retention-days: 1
+  voices:
+    needs: [plan, record]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: v, merge-multiple: true }
+      - run: |
+          cd v
+          python3 -c "import glob,hashlib,json;json.dump({f[:-4]:hashlib.sha256(open(f,'rb').read()).hexdigest() for f in glob.glob('*.pbv')},open('voices.json','w'))"
+          gh release create "voices-${{ needs.plan.outputs.voices }}" *.pbv voices.json --latest=false --target "$GITHUB_SHA" --title "Voices ${{ needs.plan.outputs.voices }}" --notes "Mack, Jess and Kip. Blended from Kokoro voices (Apache-2.0). Pitboard downloads these by itself."
   windows:
+    needs: [plan, voices]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.voices.result != 'failure' && (needs.plan.outputs.needed == 'false' || needs.voices.result == 'success') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
-        with:
-          go-version: '1.24'
-          cache: false
-      - run: go test -v -run "Fetch|Voices|Update|Speech|LMU|EVO|IRacing" .
+        with: { go-version: '1.24', cache: false }
+      - run: go test -v -run "Fetch|Voices|Wave|Update|Speech|Pack|LMU|EVO|IRacing" .
       - run: ./check.ps1
         shell: pwsh
   release:
     needs: windows
+    if: ${{ !cancelled() && needs.windows.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
-        with:
-          go-version: '1.24'
-          cache: false
-      - run: go test .
+        with: { go-version: '1.24', cache: false }
       - name: Build and release
         env:
-          GH_TOKEN: ${{ github.token }}
           GOOS: windows
           GOARCH: amd64
           CGO_ENABLED: '0'
@@ -38,4 +94,4 @@ jobs:
           V="0.3.${{ github.run_number }}"
           go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=$V -X main.repo=$GITHUB_REPOSITORY" -o Pitboard.exe .
           printf '{"version":"%s","sha256":"%s"}' "$V" "$(sha256sum Pitboard.exe | cut -d' ' -f1)" > version.json
-          gh release create "v$V" Pitboard.exe version.json --target "$GITHUB_SHA" --title "Pitboard $V" --generate-notes
+          gh release create "v$V" Pitboard.exe version.json --latest --target "$GITHUB_SHA" --title "Pitboard $V" --generate-notes

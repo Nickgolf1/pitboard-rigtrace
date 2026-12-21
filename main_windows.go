@@ -99,6 +99,7 @@ type ui struct {
 	dragFrom   rect
 	tick       int
 	rigPath    string
+	talk       *talker
 	voiceNames []string
 	updating   atomic.Bool
 	restart    atomic.Bool // start the new version once this one has closed
@@ -143,13 +144,14 @@ func main() {
 		}
 		return nil
 	}
-	a.radio = &Radio{sp: newSpeaker(), cfg: a.config}
+	tk := newTalker(a)
+	a.radio = &Radio{sp: tk, cfg: a.config}
 	a.eng = newEngineer(a.radio, a.config, st)
 	a.eng.beep = beep
 	if slices.Contains(os.Args[1:], "-demo") {
 		a.demo = newDemo()
 	}
-	u = &ui{a: a, fonts: map[[2]int]uintptr{}, scale: 1, rigPath: rigFile(), voiceNames: voices()}
+	u = &ui{a: a, talk: tk, fonts: map[[2]int]uintptr{}, scale: 1, rigPath: rigFile(), voiceNames: voices()}
 	if findRig() == 0 {
 		if u.rigPath != "" {
 			if err := exec.Command(u.rigPath).Start(); err != nil {
@@ -160,6 +162,7 @@ func main() {
 			a.say("Put me in the same folder as Rig Trace, or start it and I'll attach", 15)
 		}
 	}
+	go tk.fetchVoices()
 	go a.loop()
 	go a.input(pressed, startMic, stopMic)
 	u.run()
@@ -505,7 +508,7 @@ func (x *ui) menu() {
 		flip(co, fmt.Sprintf("Beep %.1f s early", v), c.BrakeLead == v, func(c *Config) { c.BrakeLead = v })
 	}
 	ch := b.sub(root, "What the engineer says")
-	flip(ch, "Hold chat while I'm braking", c.QuietInCorners, func(c *Config) { c.QuietInCorners = !c.QuietInCorners })
+	flip(ch, "Only talk on the straights", c.QuietInCorners, func(c *Config) { c.QuietInCorners = !c.QuietInCorners })
 	flip(ch, "Lap times in races", c.LapTimes, func(c *Config) { c.LapTimes = !c.LapTimes })
 	b.line(ch)
 	for _, n := range []int{1, 2, 3, 5, 0} {
@@ -521,21 +524,37 @@ func (x *ui) menu() {
 	for _, v := range []float64{20, 25, 30, 35, 45, 60, 80} {
 		flip(pl, fmt.Sprintf("%.0f seconds", v), c.PitLoss == v, func(c *Config) { c.PitLoss = v })
 	}
+	sw := b.sub(root, "Swearing")
+	for i, t := range []string{"Off", "Some", "Lots"} {
+		flip(sw, t, c.Swear == i, func(c *Config) { c.Swear = i })
+	}
 	vo := b.sub(root, "Voices")
-	pick := func(t string, cur string, set func(*Config, string)) {
+	pick := func(t string, spotter bool, cur string, set func(*Config, string)) {
 		m := b.sub(vo, t)
-		flip(m, "Windows default", cur == "", func(c *Config) { set(c, "") })
+		choose := func(label, name string) {
+			b.item(m, label, cur == name, func() {
+				a.change(func(c *Config) { set(c, name) })
+				go x.talk.fetchVoices()
+			})
+		}
+		for _, r := range recipes() {
+			if r.Spotter == spotter {
+				choose(r.Name+" ("+r.About+")", r.Name)
+			}
+		}
+		b.line(m)
 		for _, v := range x.voiceNames {
-			flip(m, v, cur == v, func(c *Config) { set(c, v) })
+			choose("Windows: "+strings.TrimSuffix(strings.TrimPrefix(v, "Microsoft "), " Desktop"), v)
 		}
 	}
-	pick("Engineer voice", c.EngineerVoice, func(c *Config, v string) { c.EngineerVoice = v })
-	pick("Spotter voice", c.SpotterVoice, func(c *Config, v string) { c.SpotterVoice = v })
+	pick("Engineer", false, c.EngineerVoice, func(c *Config, v string) { c.EngineerVoice = v })
+	pick("Spotter", true, c.SpotterVoice, func(c *Config, v string) { c.SpotterVoice = v })
+	flip(vo, "Radio sound", c.RadioSound, func(c *Config) { c.RadioSound = !c.RadioSound })
 	vl := b.sub(vo, "Volume")
 	for _, v := range []int{25, 50, 75, 100} {
 		flip(vl, fmt.Sprintf("%d%%", v), c.Volume == v, func(c *Config) { c.Volume = v })
 	}
-	sp := b.sub(vo, "Speed")
+	sp := b.sub(vo, "Speed (Windows voices)")
 	for i, t := range []string{"Slow", "Normal", "Quick", "Very quick"} {
 		v := []int{-1, 1, 3, 5}[i]
 		flip(sp, t, c.Rate == v, func(c *Config) { c.Rate = v })
@@ -543,8 +562,8 @@ func (x *ui) menu() {
 	b.item(vo, "Test the voices", false, func() {
 		a.mu.Lock()
 		n := a.now()
-		a.radio.say(n, pUrgent, "test", 20, "This is your engineer. Gap ahead 2.3 seconds, you're P4.")
-		a.radio.say(n, pSpotter, "spot", 20, "Car left")
+		a.eng.call(n, pUrgent, "test", 20, "test")
+		a.radio.say(n, "spotter", pUrgent, "spot", 20, a.eng.script.pick(spotLines, "left", 0))
 		a.mu.Unlock()
 	})
 	mi := b.sub(root, "Talk to the engineer")

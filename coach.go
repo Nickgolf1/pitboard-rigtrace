@@ -1,9 +1,6 @@
 package main
 
-import (
-	"fmt"
-	"math"
-)
+import "math"
 
 // Trace is one lap sampled by distance. Slots are about 5 m apart.
 type Trace struct {
@@ -24,7 +21,7 @@ type Corner struct {
 	V            float64 `json:"v"`
 	BrakeEarly   float64 `json:"brakeEarly"`   // metres, positive = braked earlier than the reference
 	ThrottleLate float64 `json:"throttleLate"` // metres
-	Why          string  `json:"why"`
+	Kind         string  `json:"kind"`         // which coaching line fits
 }
 
 type Coach struct {
@@ -42,6 +39,7 @@ type Coach struct {
 	bestSeg    []float64
 	Ideal      float64
 	refIsSaved bool
+	longest    float64
 }
 
 func newCoach(trackLen float64) *Coach {
@@ -104,7 +102,7 @@ func (c *Coach) fill(f *Frame, now, p float64) {
 	}
 }
 
-func (c *Coach) setRef(t *Trace) { c.Ref = t; c.findCorners() }
+func (c *Coach) setRef(t *Trace) { c.Ref, c.longest = t, 0; c.findCorners() }
 
 // findCorners picks the slow points of the reference lap and splits the lap at the fast points between them.
 func (c *Coach) findCorners() {
@@ -199,17 +197,17 @@ func (c *Coach) analyse() {
 		dv := rv - lv
 		switch {
 		case k.Loss < 0.03:
-			k.Why = ""
+			k.Kind = ""
 		case k.BrakeEarly < -5 && (dv > 3 || k.ThrottleLate > 8):
-			k.Why = fmt.Sprintf("You braked %.0f metres late and it cost you the exit", -k.BrakeEarly)
+			k.Kind = "late"
 		case k.BrakeEarly > 6:
-			k.Why = fmt.Sprintf("You braked %.0f metres early", k.BrakeEarly)
+			k.Kind = "early"
 		case dv > 3:
-			k.Why = fmt.Sprintf("You were %.0f kph down at the apex", dv)
+			k.Kind = "slowmid"
 		case k.ThrottleLate > 8:
-			k.Why = fmt.Sprintf("You were %.0f metres late on the power", k.ThrottleLate)
+			k.Kind = "power"
 		default:
-			k.Why = "It's a little everywhere, nothing big"
+			k.Kind = "spread"
 		}
 	}
 	c.sumIdeal()
@@ -227,25 +225,35 @@ func (c *Coach) worst() *Corner {
 	}
 	return w
 }
-func (c *Coach) tip() string {
+
+// room is how many seconds are left before the next braking point of the best lap, and the longest gap there is.
+func (c *Coach) room(p float64) (now, most float64) {
 	if c.Ref == nil {
-		return "I need one clean lap before I can compare corners."
+		return -1, 0
 	}
-	if c.Last == nil {
-		return "I need a clean lap from you to compare with your best."
-	}
-	if c.Last == c.Ref {
-		t := "That was your best lap."
-		if c.Ideal > 15 && c.Ideal < c.Ref.Time-0.05 {
-			t += " Your best corners together would make a " + lapStr(c.Ideal) + "."
+	if c.longest == 0 {
+		prev := 0
+		for i := 1; i <= c.n; i++ {
+			if c.Ref.B[i] > 0.12 {
+				c.longest = max(c.longest, float64(c.Ref.T[i]-c.Ref.T[prev]))
+				prev = i
+			}
 		}
-		return t
+		c.longest = max(c.longest, 2)
 	}
-	w := c.worst()
-	if w == nil {
-		return "No single corner is hurting you. That lap was close to your best everywhere."
+	at := min(c.n, max(0, int(p*float64(c.n))))
+	for i := at; i <= c.n; i++ {
+		if c.Ref.B[i] > 0.12 {
+			return float64(c.Ref.T[i] - c.Ref.T[at]), c.longest
+		}
 	}
-	return fmt.Sprintf("Biggest loss is corner %d, %s. %s.", w.Num, secs(w.Loss), w.Why)
+	t := float64(c.Ref.T[c.n] - c.Ref.T[at]) // over the line and on to the first corner
+	for i := 0; i <= c.n; i++ {
+		if c.Ref.B[i] > 0.12 {
+			return t + float64(c.Ref.T[i]), c.longest
+		}
+	}
+	return 99, 99
 }
 
 // brakeSoon reports whether a reference braking point will be reached within lead seconds.

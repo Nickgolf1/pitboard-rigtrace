@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"strings"
 )
 
@@ -40,6 +41,7 @@ type Engineer struct {
 	lapFuel   float64
 	lapEnergy float64
 	lapPit    bool
+	lapWasPit bool
 	fuelLaps  []float64
 	engyLaps  []float64
 	times     []float64
@@ -62,10 +64,14 @@ type Engineer struct {
 	pendAt          float64
 	pendClean       bool
 	carKey          string
+	script          *Script
+	flatSince       float64
+	gapSaid         [2]float64 // last gap told: ahead, behind
+	tipSaid         map[int]int
 }
 
 func newEngineer(r *Radio, cfg func() Config, st *Store) *Engineer {
-	e := &Engineer{r: r, cfg: cfg, store: st, beep: func() {}}
+	e := &Engineer{r: r, cfg: cfg, store: st, beep: func() {}, script: newScript(int64(rand.Uint64() >> 1))}
 	e.reset()
 	return e
 }
@@ -75,6 +81,7 @@ func (e *Engineer) reset() {
 	e.fuelLaps, e.engyLaps, e.times = nil, nil, nil
 	e.lap, e.posSaid, e.posNow, e.idA, e.idB = -1, 0, 0, -99, -99
 	e.gapA, e.gapB, e.lapGapA, e.lapGapB, e.trendA, e.trendB, e.dmg, e.wearSaid = 0, 0, 0, 0, 0, 0, 0, 100
+	e.gapSaid, e.tipSaid = [2]float64{}, map[int]int{}
 	e.sp, e.have, e.lapPit, e.startTrackT, e.pendLap = Spotter{}, false, false, 0, false
 }
 
@@ -91,6 +98,31 @@ func (e *Engineer) first(k string) bool {
 	}
 	e.once[k] = true
 	return true
+}
+
+func (e *Engineer) line(id string, a ...frag) []frag {
+	return e.script.pick(lines, id, e.cfg().Swear, a...)
+}
+func (e *Engineer) call(now float64, prio int, key string, ttl float64, id string, a ...frag) {
+	e.r.say(now, "engineer", prio, key, ttl, e.line(id, a...))
+}
+
+// room is how long the driver can listen for. Real engineers talk on the straights and stay off
+// the radio in braking zones, so this looks ahead to the next braking point of the best lap.
+func (e *Engineer) room(f *Frame, now float64) (sec, most float64) {
+	if !f.Driving || f.InPit || f.Speed < 15 || !e.cfg().QuietInCorners {
+		return 99, 99
+	}
+	if f.Brake > 0.08 || f.Throttle < 0.7 {
+		e.flatSince = now
+	}
+	if now-e.flatSince < 0.5 || e.sp.l.n > 0 || e.sp.r.n > 0 {
+		return 0, 99
+	}
+	if r, m := e.coach.room(f.Pct); r >= 0 {
+		return r, m
+	}
+	return 4, 5
 }
 
 func (e *Engineer) tick(f *Frame, now float64) {
@@ -114,14 +146,12 @@ func (e *Engineer) tick(f *Frame, now float64) {
 	}
 	if f.Driving && e.greeted != e.key {
 		e.greeted = e.key
-		who := "Radio"
-		if c.Driver != "" {
-			who = c.Driver + ", radio"
-		}
-		e.r.say(now, pNormal, "hello", 20, "%s check. %s at %s. I'm with you.", who, orStr(f.SessionName, "Session"), orStr(f.Track, "the track"))
+		e.call(now, pNormal, "hello", 40, "hello")
 	}
 	if c.Spotter {
-		e.sp.tick(f, now, e.r)
+		e.sp.tick(f, now, func(id string) {
+			e.r.say(now, "spotter", pSpotter, "spot", 1.2, e.script.pick(spotLines, id, c.Swear))
+		})
 	} else {
 		e.sp = Spotter{}
 	}
@@ -145,15 +175,8 @@ func (e *Engineer) tick(f *Frame, now float64) {
 		}
 	}
 	e.pf = *f
-	busy := f.Brake > 0.15 || e.sp.l.n > 0 || e.sp.r.n > 0
-	e.r.tick(now, f.Driving && busy && c.QuietInCorners)
-}
-
-func orStr(a, b string) string {
-	if a == "" {
-		return b
-	}
-	return a
+	room, most := e.room(f, now)
+	e.r.tick(now, room, most)
 }
 
 // timing stamps every car at 100 points round the lap, so gaps are real times rather than guesses from distance.
@@ -251,6 +274,7 @@ func (e *Engineer) laps(f *Frame, now float64, clean bool) {
 				e.engyLaps = tail(append(e.engyLaps, u), 5)
 			}
 		}
+		e.lapWasPit = e.lapPit && e.lap > 0
 		e.lap, e.lapAt, e.lapFuel, e.lapEnergy, e.lapPit = f.Lap, now, f.Fuel, f.Energy, f.InPit
 		e.pendLap, e.pendAt = true, now
 	}
@@ -298,7 +322,7 @@ func (e *Engineer) lapDone(f *Frame, now float64) {
 			co.setRef(co.Last)
 			if len(old) == len(co.Corners) {
 				for i := range old {
-					co.Corners[i].Loss, co.Corners[i].V, co.Corners[i].RefV, co.Corners[i].Why = old[i].Loss, old[i].V, old[i].RefV, old[i].Why
+					co.Corners[i].Loss, co.Corners[i].V, co.Corners[i].RefV, co.Corners[i].Kind = old[i].Loss, old[i].V, old[i].RefV, old[i].Kind
 					co.bestSeg[i] = math.Min(co.bestSeg[i], seg[i])
 				}
 				co.sumIdeal()
@@ -320,47 +344,123 @@ func (e *Engineer) lapDone(f *Frame, now float64) {
 	} else {
 		e.trendB = 0
 	}
+	if e.lapWasPit || math.Abs(e.trendA) > 3 { // a stop says nothing about pace
+		e.trendA = 0
+	}
+	if e.lapWasPit || math.Abs(e.trendB) > 3 {
+		e.trendB = 0
+	}
 	e.lapGapA, e.lapGapB, e.lapIDA, e.lapIDB = e.gapA, e.gapB, e.idA, e.idB
 	if !c.Engineer || e.quiet || f.InPit || f.Lap < 1 {
 		return
 	}
 	if f.Race {
-		if f.Checkered {
-			return
-		}
-		if pb {
-			e.r.say(now, pNormal, "lap", 12, "%s, that's your best lap.", lapStr(t))
-		} else if c.LapTimes && t > 15 {
-			e.r.say(now, pChatter, "lap", 10, "%s.", lapStr(t))
-		}
-		if c.GapEvery > 0 && f.Lap%c.GapEvery == 0 {
-			if s := e.gapText(f, f.Lap/c.GapEvery%2 == 0); s != "" {
-				e.r.say(now, pNormal, "gaps", 15, "%s", s)
-			}
-		}
-		if c.CoachInRace && !pb && e.pendClean {
-			if w := e.coach.worst(); w != nil {
-				e.r.say(now, pChatter, "coach", 15, "%s", e.coach.tip())
-			}
+		if !f.Checkered {
+			e.raceLap(f, now, t, pb)
 		}
 		return
 	}
 	switch {
 	case t <= 15:
 	case !e.pendClean:
-		e.r.say(now, pNormal, "lap", 15, "%s, but it won't count as a clean lap.", lapStr(t))
+		e.call(now, pNormal, "lap", 40, "notclean", fLap(t))
 	case pb:
-		e.r.say(now, pNormal, "lap", 15, "%s, new best. Nice lap.", lapStr(t))
+		e.call(now, pNormal, "lap", 40, "best", fLap(t))
 	default:
-		d := ""
-		if x := t - e.coach.Ref.Time; x > 0.05 {
-			d = ", " + secs(x) + " off your best"
+		m := e.line("lap", fLap(t))
+		if x := t - e.coach.Ref.Time; x < 0.25 {
+			m = e.line("goodlap", fLap(t))
+		} else if x < 15 {
+			m = e.line("offlap", fLap(t), fGap(x))
 		}
-		e.r.say(now, pNormal, "lap", 15, "%s%s.", lapStr(t), d)
-		if c.Coach && e.coach.worst() != nil {
-			e.r.say(now, pChatter, "coach", 25, "%s", e.coach.tip())
+		if c.Coach {
+			m = append(m, e.tip(false)...)
+		}
+		e.r.say(now, "engineer", pNormal, "lap", 40, m)
+	}
+}
+
+// raceLap is the one radio call a lap: only what changed, most useful first.
+func (e *Engineer) raceLap(f *Frame, now, t float64, pb bool) {
+	c := e.cfg()
+	var m []frag
+	if pb {
+		m = e.line("best", fLap(t))
+	} else if c.LapTimes && t > 15 && !e.lapWasPit {
+		if e.pendClean && e.coach.Ref != nil && t-e.coach.Ref.Time < 0.25 && f.Lap%3 == 0 {
+			m = e.line("goodlap", fLap(t))
+		} else {
+			m = e.line("lap", fLap(t))
 		}
 	}
+	if c.GapEvery > 0 && f.Lap%c.GapEvery == 0 {
+		// talk about the fight that matters: whoever is close or getting closer
+		score := func(gap, trend float64, said float64) float64 {
+			if gap <= 0 || gap > 30 {
+				return -1
+			}
+			x := 1 / (0.5 + gap)
+			if trend < -0.1 {
+				x += 0.4
+			}
+			if math.Abs(gap-said) < 0.3 { // nothing new to say
+				x -= 0.6
+			}
+			return x
+		}
+		a, b := score(e.gapA, e.trendA, e.gapSaid[0]), score(e.gapB, e.trendB, e.gapSaid[1])
+		if a > 0 || b > 0 {
+			m = append(m, e.gapLine(f, b > a)...)
+		}
+	}
+	if c.CoachInRace && !pb && e.pendClean {
+		m = append(m, e.tip(false)...)
+	}
+	if len(m) > 0 {
+		e.r.say(now, "engineer", pNormal, "lap", 50, m)
+	}
+}
+
+// tip names the corner costing most time. The same corner isn't repeated lap after lap unless asked.
+func (e *Engineer) tip(asked bool) []frag {
+	c := e.coach
+	switch {
+	case c.Ref == nil || c.Last == nil:
+		if asked {
+			return e.line("needlap")
+		}
+		return nil
+	case c.Last == c.Ref:
+		if asked {
+			return e.line("wasbest")
+		}
+		return nil
+	}
+	w := c.worst()
+	if w == nil {
+		if asked {
+			return e.line("even")
+		}
+		return nil
+	}
+	if !asked {
+		if l, ok := e.tipSaid[w.Num]; ok && e.lap-l < 3 {
+			return nil
+		}
+		e.tipSaid[w.Num] = e.lap
+	}
+	a := []frag{fCorner(w.Num), fGap(w.Loss)}
+	switch w.Kind {
+	case "early":
+		a = append(a, fMetres(int(w.BrakeEarly)))
+	case "slowmid":
+		a = append(a, fKph(int(w.RefV-w.V+0.5)))
+	case "power":
+		a = append(a, fMetres(int(w.ThrottleLate)))
+	case "":
+		return e.line("spread", a...)
+	}
+	return e.line(w.Kind, a...)
 }
 
 func (e *Engineer) rival(f *Frame, id int) *Car {
@@ -372,29 +472,38 @@ func (e *Engineer) rival(f *Frame, id int) *Car {
 	return nil
 }
 
-func (e *Engineer) gapText(f *Frame, behind bool) string {
-	if behind && e.gapB > 0 {
-		s := fmt.Sprintf("Gap behind, %s", secs(e.gapB))
-		if e.trendB < -0.15 && e.gapB < e.lapGapB+0.15 {
-			s += fmt.Sprintf(", they're catching you by %s a lap", secs(e.trendB))
-		} else if e.trendB > 0.15 && e.gapB > e.lapGapB-0.15 {
-			s += ", you're pulling away"
-		}
-		return s + "."
+// gapLine describes one gap, with the trend when there is one. nil when there is nobody there.
+func (e *Engineer) gapLine(f *Frame, behind bool) []frag {
+	g, tr, at := e.gapA, e.trendA, e.lapGapA
+	if behind {
+		g, tr, at = e.gapB, e.trendB, e.lapGapB
 	}
-	if !behind && e.gapA > 0 {
-		s := fmt.Sprintf("Gap ahead, %s", secs(e.gapA))
-		if e.trendA < -0.15 && e.gapA < e.lapGapA+0.15 {
-			s += fmt.Sprintf(", you're gaining %s a lap", secs(e.trendA))
-			if n := math.Ceil(e.gapA / -e.trendA); n <= 15 && e.gapA > 1 && (e.lapsToGo(f) < 0 || n < e.lapsToGo(f)) {
-				s += fmt.Sprintf(". You'll be with them in about %s", plural(int(n), "lap"))
-			}
-		} else if e.trendA > 0.15 && e.gapA > e.lapGapA-0.15 {
-			s += fmt.Sprintf(", losing %s a lap", secs(e.trendA))
-		}
-		return s + "."
+	if g <= 0 {
+		return nil
 	}
-	return ""
+	steady := math.Abs(g-at) < 0.4 // the trend is from the line, so drop it if things have moved since
+	i := 0
+	if behind {
+		i = 1
+	}
+	e.gapSaid[i] = g
+	switch {
+	case behind && steady && tr < -0.15:
+		return e.line("gapBup", fGap(g), fGap(tr))
+	case behind && steady && tr > 0.15:
+		return e.line("gapBdown", fGap(g))
+	case behind:
+		return e.line("gapB", fGap(g))
+	case steady && tr < -0.15:
+		n := math.Ceil(g / -tr)
+		if to := e.lapsToGo(f); g > 1 && n > 1 && n <= 12 && (to < 0 || n < to) {
+			return e.line("gapAcatch", fGap(g), fLaps(int(n)))
+		}
+		return e.line("gapAup", fGap(g), fGap(tr))
+	case steady && tr > 0.15:
+		return e.line("gapAdown", fGap(g), fGap(tr))
+	}
+	return e.line("gapA", fGap(g))
 }
 
 // lapsToGo estimates how many laps are left, including the one in progress.
@@ -448,65 +557,64 @@ func (e *Engineer) fuel(f *Frame) fuelState {
 	}
 	return s
 }
-func (s fuelState) unit(x float64) string {
+
+// amount says litres or percent, rounded up so the driver is never told too little.
+func (s fuelState) amount(x float64) frag {
 	if s.Energy {
-		return fmt.Sprintf("%.0f percent energy", math.Ceil(x))
+		return fPct(int(math.Ceil(x)))
 	}
-	return fmt.Sprintf("%.1f litres", x)
+	return fLitres(int(math.Ceil(x)))
 }
 
-func (e *Engineer) fuelText(f *Frame) string {
+func (e *Engineer) fuelLine(f *Frame) []frag {
 	s := e.fuel(f)
 	if !s.Known {
 		if f.Fuel <= 0 {
-			return "I've got no fuel reading yet."
+			return e.line("nodata")
 		}
-		return fmt.Sprintf("%.1f litres in the tank. I need a full lap to work out your usage.", f.Fuel)
+		return e.line("fuelonly", fLitres(int(f.Fuel)))
 	}
-	w := "Fuel"
+	n := fLaps(int(s.Laps))
+	m := e.line("fuel", fLitres(int(f.Fuel)), n)
 	if s.Energy {
-		w = "Energy"
-	}
-	t := fmt.Sprintf("%s for %.1f laps, using %s a lap.", w, s.Laps, s.unit(s.PerLap))
-	if !s.Energy {
-		t = fmt.Sprintf("%.1f litres, that's %.1f laps at %.1f a lap.", f.Fuel, s.Laps, s.PerLap)
+		m = e.line("energy", n)
 	}
 	if s.Need >= 0 && f.Race {
 		if s.Short > 0 {
-			t += fmt.Sprintf(" You're short by %s to the end.", s.unit(s.Short))
+			m = append(m, e.line("short", s.amount(s.Short))...)
 		} else {
-			t += " You're good to the end."
+			m = append(m, e.line("enough")...)
 		}
 	}
-	return t
+	return m
 }
 
 func (e *Engineer) flags(f *Frame, now float64) {
 	p := &e.pf
-	edge := func(k string, on, was bool, prio int, gap float64, text string) {
-		if on && !was && now-e.flagAt[k] > gap || (on && !was && e.flagAt[k] == 0) {
+	edge := func(k string, on, was bool, prio int, gap float64) {
+		if on && !was && (e.flagAt[k] == 0 || now-e.flagAt[k] > gap) {
 			e.flagAt[k] = now
-			e.r.say(now, prio, k, 6, "%s", text)
+			e.call(now, prio, k, 8, k)
 		}
 	}
-	edge("red", f.Red, p.Red, pUrgent, 20, "Red flag, red flag. Slow down.")
-	edge("fcy", f.FCY, p.FCY, pUrgent, 15, "Full course yellow. Hold position, no overtaking.")
+	edge("red", f.Red, p.Red, pUrgent, 20)
+	edge("fcy", f.FCY, p.FCY, pUrgent, 15)
 	if !f.FCY {
-		edge("yellow", f.Yellow, p.Yellow, pUrgent, 15, "Yellow flag. Watch for trouble.")
+		edge("yellow", f.Yellow, p.Yellow, pUrgent, 15)
 	}
 	if p.FCY && !f.FCY && f.Green {
-		e.r.say(now, pUrgent, "fcy", 5, "Green, green. Go go go.")
+		e.call(now, pUrgent, "fcy", 5, "fcyend")
 	} else if p.Yellow && !f.Yellow && !f.FCY && now-e.flagAt["yellow"] > 3 {
-		e.r.say(now, pNormal, "yellow", 5, "Yellow's gone. Track is clear.")
+		e.call(now, pNormal, "yellow", 8, "yellowend")
 	}
-	edge("blue", f.Blue, p.Blue, pUrgent, 20, "Blue flag. Faster car coming through.")
-	edge("black", f.Black, p.Black, pUrgent, 30, "Black flag. You've got a penalty to serve.")
-	edge("repair", f.Repair, p.Repair, pUrgent, 30, "Meatball flag. We have to pit for repairs.")
+	edge("blue", f.Blue, p.Blue, pUrgent, 25)
+	edge("black", f.Black, p.Black, pUrgent, 30)
+	edge("repair", f.Repair, p.Repair, pUrgent, 30)
 	if f.Race && f.Green && !p.Green && f.Lap == 0 {
-		e.r.say(now, pUrgent, "green", 4, "Green, green, green!")
+		e.call(now, pUrgent, "green", 4, "green")
 	}
 	if f.Race && f.Lap > 0 && (f.White || f.LapsLeft == 1) && !f.Checkered && e.first("white") {
-		e.r.say(now, pUrgent, "last", 10, "Last lap. Bring it home.")
+		e.call(now, pUrgent, "last", 12, "lastlap")
 	}
 	// the flag flies when the leader finishes; our race ends when we next cross the line
 	if f.Race && f.Checkered && e.lap > 0 && now-e.lapAt < 5 && e.first("flag") {
@@ -514,43 +622,38 @@ func (e *Engineer) flags(f *Frame, now float64) {
 		if pos < 1 {
 			pos = f.Pos
 		}
-		t := "Good job."
+		id := "finish"
 		if pos == 1 {
-			t = "You won it! Brilliant drive!"
-		} else if pos <= 3 {
-			t = "That's a podium. Great drive!"
+			id = "win"
+		} else if pos > 0 && pos <= 3 {
+			id = "podium"
 		}
-		e.r.say(now, pUrgent, "last", 15, "Chequered flag. P%d. %s", max(1, pos), t)
+		e.call(now, pUrgent, "last", 15, id, fPos(pos))
 	}
 	if f.Penalties > p.Penalties {
-		e.r.say(now, pUrgent, "pen", 10, "You've picked up a penalty. That's %d to serve.", f.Penalties)
+		e.call(now, pUrgent, "pen", 15, "pen")
 	}
-	if d := f.Incidents - p.Incidents; d > 0 {
-		t := fmt.Sprintf("That's %dx. %d total", d, f.Incidents)
-		if f.IncidentLimit > 0 {
-			t += fmt.Sprintf(", limit is %d", f.IncidentLimit)
-		}
-		pr := pChatter
+	if f.Incidents > p.Incidents {
 		if f.IncidentLimit > 0 && f.IncidentLimit-f.Incidents <= 4 {
-			pr, t = pUrgent, t+". Careful now"
+			e.call(now, pUrgent, "inc", 12, "inclimit", fNum(f.Incidents), fNum(f.IncidentLimit))
+		} else if e.every(now, "inc", 45) {
+			e.call(now, pChatter, "inc", 25, "inc", fNum(f.Incidents))
 		}
-		e.r.say(now, pr, "inc", 8, "%s.", t)
 	}
 	if !f.LapValid && p.LapValid && !f.InPit && !f.Race && !e.quiet {
-		e.r.say(now, pNormal, "invalid", 6, "Track limits, that lap won't count.")
+		e.call(now, pNormal, "invalid", 12, "invalid")
 	}
 }
 
 func (e *Engineer) car(f *Frame, now float64) {
 	p := &e.pf
-	names := []string{"front left", "front right", "rear left", "rear right"}
-	for i, n := range names {
+	for i := range f.Puncture {
 		if f.Puncture[i] && !p.Puncture[i] {
-			e.r.say(now, pUrgent, "punct", 15, "Puncture, %s. Bring it in.", n)
+			e.call(now, pUrgent, "punct", 15, "puncture", fWheel(i))
 		}
 	}
 	if f.Overheat && !p.Overheat && e.every(now, "heat", 60) {
-		e.r.say(now, pUrgent, "heat", 15, "Engine's overheating. Get out of the dirty air and lift early.")
+		e.call(now, pUrgent, "heat", 15, "heat")
 	}
 	if f.Damage < e.dmg {
 		e.dmg = f.Damage // repaired
@@ -558,11 +661,11 @@ func (e *Engineer) car(f *Frame, now float64) {
 	if f.Damage > e.dmg+0.5 {
 		e.dmg = f.Damage
 		if e.every(now, "dmg", 12) {
-			t := "We've picked up some damage. See how it feels."
-			if f.Sim == "iRacing" {
-				t = fmt.Sprintf("We've got damage. About %.0f seconds of repairs.", f.Damage)
+			if f.Sim == "iRacing" && f.Damage >= 1 {
+				e.call(now, pUrgent, "dmg", 15, "damagesecs", fSecs(int(f.Damage)))
+			} else {
+				e.call(now, pUrgent, "dmg", 15, "damage")
 			}
-			e.r.say(now, pUrgent, "dmg", 12, "%s", t)
 		}
 	}
 	// worn tyres
@@ -580,11 +683,11 @@ func (e *Engineer) car(f *Frame, now float64) {
 		for _, lim := range []int{60, 40, 25, 15} {
 			if pc <= lim && e.wearSaid > lim {
 				e.wearSaid = lim
-				pr := pNormal
 				if lim <= 25 {
-					pr = pUrgent
+					e.call(now, pUrgent, "wear", 30, "wearlow", fPct(pc), fWheel(li))
+				} else {
+					e.call(now, pNormal, "wear", 60, "wear", fPct(pc), fWheel(li))
 				}
-				e.r.say(now, pr, "wear", 25, "Tyres are down to %d percent. Worst is the %s.", pc, names[li])
 			}
 		}
 	}
@@ -592,19 +695,19 @@ func (e *Engineer) car(f *Frame, now float64) {
 		return
 	}
 	if f.Rain > 0.02 && p.Rain <= 0.02 && e.every(now, "rain", 120) {
-		e.r.say(now, pUrgent, "rain", 15, "It's starting to rain. Careful on the brakes.")
+		e.call(now, pUrgent, "rain", 15, "rain")
 	} else if f.Rain <= 0.01 && p.Rain > 0.01 && e.every(now, "dry", 120) {
-		e.r.say(now, pNormal, "rain", 15, "Rain's stopped.")
+		e.call(now, pNormal, "rain", 30, "dry")
 	}
 	if e.startTrackT == 0 {
 		e.startTrackT = f.TrackT
 	} else if d := f.TrackT - e.startTrackT; math.Abs(d) >= 5 {
-		w := "up"
+		id := "warmer"
 		if d < 0 {
-			w = "down"
+			id = "cooler"
 		}
 		e.startTrackT = f.TrackT
-		e.r.say(now, pChatter, "temp", 40, "Track temperature's gone %s five degrees, it's %.0f now.", w, f.TrackT)
+		e.call(now, pChatter, "temp", 90, id, fDeg(int(f.TrackT)))
 	}
 }
 
@@ -623,7 +726,7 @@ func (e *Engineer) traffic(f *Frame, now float64) {
 		m := d * f.TrackLen
 		// stopped or crawling car ahead
 		if f.Speed > 30 && m > 20 && m < 350 && o.Speed >= 0 && o.Speed < 9 && now-e.started > 20 && f.Lap > 0 && e.every(now, fmt.Sprint("slow", o.ID), 30) && e.every(now, "slow", 8) {
-			e.r.say(now, pUrgent, "slow", 3, "Slow car ahead. Careful.")
+			e.r.say(now, "engineer", pSpotter, "slow", 3, e.line("slow")) // can't wait for a straight
 		}
 		// quicker class coming up behind
 		if me.ClassPace > 0 && o.ClassPace > 0 && o.ClassPace < me.ClassPace*0.985 && m < 0 && f.Speed > 25 {
@@ -637,11 +740,11 @@ func (e *Engineer) traffic(f *Frame, now float64) {
 						e.every(now, fmt.Sprint("fast", x.ID), 45)
 					}
 				}
-				txt := orStr(o.Class, "Faster car") + " behind"
 				if n > 1 {
-					txt = fmt.Sprintf("%d faster cars behind", n)
+					e.call(now, pUrgent, "fast", 4, "fastn")
+				} else {
+					e.call(now, pUrgent, "fast", 4, "fast", fGap(t))
 				}
-				e.r.say(now, pUrgent, "fast", 3, "%s, %s back. Hold your line.", txt, secs(t))
 			}
 		}
 	}
@@ -662,18 +765,18 @@ func (e *Engineer) race(f *Frame, now float64) {
 		e.posNow, e.posAt = pos, now
 	}
 	if e.posNow != e.posSaid && now-e.posAt > 3 && !e.quiet && !f.InPit {
+		id := "down"
 		if e.posNow < e.posSaid {
-			e.r.say(now, pNormal, "pos", 8, "%s P%d.", []string{"Good job, that's", "Nice move.", "Well done, up to"}[f.Lap%3], e.posNow)
-		} else {
-			e.r.say(now, pNormal, "pos", 8, "Down to P%d. Keep your head.", e.posNow)
+			id = "up"
 		}
+		e.call(now, pNormal, "pos", 20, id, fPos(e.posNow))
 		e.posSaid = e.posNow
 	}
 	if e.quiet || f.Lap < 1 || f.InPit {
 		return
 	}
 	if e.gapB > 0 && e.gapB < 0.8 && e.sp.l.n+e.sp.r.n == 0 && e.first(fmt.Sprint("press", e.idB)) {
-		e.r.say(now, pNormal, "press", 5, "Car behind is right with you, %s.", secs(e.gapB))
+		e.call(now, pNormal, "press", 10, "pressure", fGap(e.gapB))
 	}
 	for i := range f.Cars { // rivals pitting
 		o := &f.Cars[i]
@@ -682,11 +785,11 @@ func (e *Engineer) race(f *Frame, now float64) {
 			continue
 		}
 		if o.InPit && !t.inPit && (o.ID == e.idA || o.ID == e.idB) && !f.InPit {
-			w := "ahead"
 			if o.ID == e.idB {
-				w = "behind"
+				e.call(now, pNormal, "rivalpit", 15, "pitB")
+			} else {
+				e.call(now, pNormal, "rivalpit", 15, "pitA")
 			}
-			e.r.say(now, pNormal, "rivalpit", 8, "Car %s is pitting.", w)
 		}
 		t.inPit = o.InPit
 	}
@@ -697,10 +800,9 @@ func (e *Engineer) race(f *Frame, now float64) {
 	left := e.lapsToGo(f)
 	if len(e.fuelLaps)+len(e.engyLaps) >= 2 && s.Need >= 0 && left > 2 && e.first("fuelplan") {
 		if s.Short > 0 {
-			n := int(math.Floor(s.Laps))
-			e.r.say(now, pNormal, "fuel", 25, "Fuel check. You're short by %s. You need to stop within %s.", s.unit(s.Short), plural(n, "lap"))
+			e.call(now, pNormal, "fuel", 60, "fuelshort", s.amount(s.Short), fLaps(int(s.Laps)))
 		} else {
-			e.r.say(now, pNormal, "fuel", 25, "Fuel check. You're good to the end.")
+			e.call(now, pNormal, "fuel", 60, "fuelok")
 		}
 	}
 }
@@ -710,12 +812,12 @@ func (e *Engineer) clock(f *Frame, now float64) {
 	if f.TimeLeft >= 0 && e.pf.TimeLeft >= 0 {
 		for _, m := range []float64{30, 15, 10, 5, 2} {
 			if f.TimeLeft <= m*60 && e.pf.TimeLeft > m*60 {
-				e.r.say(now, pNormal, "time", 25, "%.0f minutes to go.", m)
+				e.call(now, pNormal, "time", 40, "mins", fMins(int(m)))
 			}
 		}
 	}
 	if f.Race && f.LapsLeft >= 0 && f.LapsLeft != e.pf.LapsLeft && (f.LapsLeft == 10 || f.LapsLeft == 5 || f.LapsLeft == 3) && f.Lap > 0 {
-		e.r.say(now, pNormal, "time", 20, "%s to go.", plural(f.LapsLeft, "lap"))
+		e.call(now, pNormal, "time", 40, "togo", fLaps(f.LapsLeft))
 	}
 	s := e.fuel(f)
 	if !s.Known || f.InPit || (s.Need >= 0 && s.Short <= 0) {
@@ -724,29 +826,30 @@ func (e *Engineer) clock(f *Frame, now float64) {
 	stint := fmt.Sprint(len(e.fuelLaps) > 0, int(e.pf.FuelCap))
 	switch {
 	case s.Laps < 1.15 && s.Laps+f.Pct < 2 && e.every(now, "boxnow"+stint, 200):
-		e.r.say(now, pUrgent, "fuel", 20, "Box this lap, box box. You're about to run out of fuel.")
+		e.call(now, pUrgent, "fuel", 20, "boxnow")
 	case s.Laps >= 1.15 && s.Laps < 3 && e.every(now, "fuel3"+stint, 600):
-		e.r.say(now, pUrgent, "fuel", 25, "Fuel's getting low, about %.1f laps left.", s.Laps)
+		e.call(now, pUrgent, "fuel", 25, "fuellow", fLaps(int(s.Laps)))
 	}
 }
 
 func (e *Engineer) pits(f *Frame, now float64) {
 	p := &e.pf
 	if f.InPit && !p.InPit && f.Speed > 5 {
-		t := "Pit limiter"
+		id := "limiter"
 		if !f.HasLimiter || f.Limiter {
-			t = "In the pit lane. Watch your speed"
+			id = "pitin"
 		}
+		m := e.line(id)
 		if s := e.fuel(f); s.Known && s.Short > 0 && f.Race {
-			t += ". We need at least " + s.unit(s.Short)
+			m = append(m, e.line("need", s.amount(s.Short))...)
 		}
-		e.r.say(now, pUrgent, "pit", 8, "%s.", t)
+		e.r.say(now, "engineer", pUrgent, "pit", 8, m)
 	}
 	if !f.InPit && p.InPit && f.Speed > 5 {
 		if f.HasLimiter && f.Limiter {
-			e.r.say(now, pUrgent, "pit", 4, "Pit exit. Limiter off.")
+			e.call(now, pUrgent, "pit", 4, "limoff")
 		} else {
-			e.r.say(now, pNormal, "pit", 6, "You're out. Tyres are cold, take care.")
+			e.call(now, pNormal, "pit", 8, "out")
 		}
 	}
 }
@@ -773,33 +876,32 @@ func (e *Engineer) rejoin(f *Frame) (pos int, ok bool) {
 	return pos, ok
 }
 
-func (e *Engineer) stopText(f *Frame) string {
-	s, t := e.fuel(f), ""
+func (e *Engineer) stopLine(f *Frame) []frag {
+	s := e.fuel(f)
+	var m []frag
 	switch {
 	case !s.Known:
-		t = "I need a full lap of fuel data before I can plan a stop."
-	case !f.Race:
-		return fmt.Sprintf("You can stay out for %.1f more laps on fuel.", s.Laps)
-	case s.Need >= 0 && s.Short <= 0:
-		t = "You don't need to stop for fuel."
-	case s.Need >= 0:
-		t = fmt.Sprintf("Stop within %s and add %s.", plural(int(s.Laps), "lap"), s.unit(s.Short))
+		m = e.line("fuelonly", fLitres(int(f.Fuel)))
+	case !f.Race || s.Need < 0:
+		m = e.line("stay", fLaps(int(s.Laps)))
+	case s.Short <= 0:
+		m = e.line("nostop")
 	default:
-		t = fmt.Sprintf("You've got %.1f laps of fuel.", s.Laps)
+		m = e.line("stop", fLaps(int(s.Laps)), s.amount(s.Short))
 	}
 	if p, ok := e.rejoin(f); ok && f.Race {
-		t += fmt.Sprintf(" If you box now I expect you out around P%d.", p)
+		m = append(m, e.line("rejoin", fPos(p))...)
 	}
-	return t
+	return m
 }
 
-// ask answers a question typed, clicked or spoken.
+// ask answers a question clicked or spoken.
 func (e *Engineer) ask(q string, now float64) {
 	e.r.note(now, "you", q)
-	e.r.say(now, pUrgent, "answer", 15, "%s", e.answer(q, now))
+	e.r.say(now, "engineer", pUrgent, "answer", 15, e.answer(q))
 }
 
-func (e *Engineer) answer(q string, now float64) string {
+func (e *Engineer) answer(q string) []frag {
 	q = strings.ToLower(q)
 	is := func(w ...string) bool {
 		for _, x := range w {
@@ -811,63 +913,81 @@ func (e *Engineer) answer(q string, now float64) string {
 	}
 	switch {
 	case is("repeat", "say again"):
-		return orStr(e.r.last, "Nothing to repeat.")
+		if m := e.r.last; m != nil {
+			return []frag{{m.Text, m.Clips, false}}
+		}
+		return e.line("nothing")
 	case is("quiet", "shut up", "stop talking"):
 		e.quiet = true
-		return "Understood. Urgent calls only."
+		return e.line("quiet")
 	case is("keep me informed", "keep me updated", "talk to me", "speak up"):
 		e.quiet = false
-		return "Copy, I'll keep you informed."
+		return e.line("talk")
 	case is("radio check", "can you hear"):
-		return "Loud and clear."
+		return e.line("copy")
 	}
 	if !e.have {
-		return "I can hear you, but I'm not getting any data from the car yet."
+		return e.line("nodata")
 	}
 	f := &e.pf
+	gap := func(behind bool) []frag {
+		if m := e.gapLine(f, behind); m != nil {
+			return m
+		}
+		return e.line("nogap")
+	}
 	switch {
 	case is("damage"):
 		if f.Damage < 0.5 {
-			return "The car looks fine from here."
+			return e.line("nodamage")
 		}
 		if f.Sim == "iRacing" {
-			return fmt.Sprintf("About %.0f seconds of repairs.", f.Damage)
+			return e.line("damagesecs", fSecs(int(f.Damage)))
 		}
-		return "There's some damage on the car."
+		return e.line("yesdamage")
 	case is("box", "pit", "stop", "strategy"):
-		return e.stopText(f)
+		return e.stopLine(f)
 	case is("fuel", "energy"):
-		return e.fuelText(f)
+		return e.fuelLine(f)
 	case is("ahead", "front"):
-		return orStr(e.gapText(f, false), "I've no gap for a car ahead.")
+		return gap(false)
 	case is("behind"):
-		return orStr(e.gapText(f, true), "I've no gap for a car behind.")
+		return gap(true)
 	case is("gap"):
-		return orStr(strings.TrimSpace(e.gapText(f, false)+" "+e.gapText(f, true)), "I haven't got any gaps yet.")
+		if m := append(e.gapLine(f, false), e.gapLine(f, true)...); len(m) > 0 {
+			return m
+		}
+		return e.line("nogap")
 	case is("losing", "corner", "where", "coach", "faster"):
-		return e.coach.tip()
+		return e.tip(true)
 	case is("position", "place", "what p"):
 		if f.ClassPos > 0 && f.ClassPos != f.Pos {
-			return fmt.Sprintf("P%d in class, P%d overall.", f.ClassPos, f.Pos)
+			return e.line("posclass", fPos(f.ClassPos), fPos(f.Pos))
 		}
 		if f.Pos > 0 {
-			return fmt.Sprintf("P%d of %d.", f.Pos, f.NumCars)
+			return e.line("pos", fPos(f.Pos))
 		}
-		return "You've no position yet."
+		return e.line("nopos")
 	case is("best"):
 		b := f.BestLap
 		if b <= 0 && e.coach.Ref != nil {
 			b = e.coach.Ref.Time
 		}
-		t := "Your best is " + lapStr(b) + "."
-		if e.coach.Ideal > 15 && e.coach.Ideal < b-0.05 {
-			t += " Put your best corners together and there's a " + lapStr(e.coach.Ideal) + " in it."
+		if b <= 0 {
+			return e.line("notime")
 		}
-		return t
+		m := e.line("yourbest", fLap(b))
+		if e.coach.Ideal > 15 && e.coach.Ideal < b-0.1 {
+			m = append(m, e.line("ideal", fLap(e.coach.Ideal))...)
+		}
+		return m
 	case is("last lap", "lap time"):
-		return "Last lap, " + lapStr(f.LastLap) + "."
+		if f.LastLap <= 0 {
+			return e.line("notime")
+		}
+		return e.line("lastwas", fLap(f.LastLap))
 	case is("tyre", "tire"):
-		t := fmt.Sprintf("Fronts %.0f and %.0f degrees, rears %.0f and %.0f.", f.TyreTemp[0], f.TyreTemp[1], f.TyreTemp[2], f.TyreTemp[3])
+		m := e.line("tyres", fDeg(int((f.TyreTemp[0]+f.TyreTemp[1])/2)), fDeg(int((f.TyreTemp[2]+f.TyreTemp[3])/2)))
 		lo := 2.0
 		for _, w := range f.TyreWear {
 			if w > 0 {
@@ -875,27 +995,23 @@ func (e *Engineer) answer(q string, now float64) string {
 			}
 		}
 		if lo < 2 {
-			t += fmt.Sprintf(" Worst one has %.0f percent left.", lo*100)
+			m = append(m, e.line("tyreleft", fPct(int(lo*100)))...)
 		}
-		return t
+		return m
 	case is("long", "left", "remaining", "to go"):
 		if f.LapsLeft >= 0 {
-			return plural(f.LapsLeft, "lap") + " to go."
+			return e.line("left", fLaps(f.LapsLeft))
 		}
 		if f.TimeLeft >= 0 {
-			t := fmt.Sprintf("%.0f minutes left", math.Floor(f.TimeLeft/60))
-			if l := e.lapsToGo(f); l > 0 {
-				t += fmt.Sprintf(", about %s", plural(int(math.Ceil(l)), "lap"))
-			}
-			return t + "."
+			return e.line("left", fMins(int(f.TimeLeft/60)))
 		}
-		return "There's no limit on this session that I can see."
+		return e.line("nolimit")
 	case is("weather", "rain", "temperature", "track"):
-		t := fmt.Sprintf("Air is %.0f degrees, track is %.0f.", f.AirT, f.TrackT)
+		m := e.line("weather", fDeg(int(f.TrackT)), fDeg(int(f.AirT)))
 		if f.Rain > 0.02 {
-			t += " It's raining."
+			m = append(m, e.line("raining")...)
 		}
-		return t
+		return m
 	}
-	return "Say again? You can ask about fuel, gaps, position, tyres, damage, the pit stop, the weather or where you're losing time."
+	return e.line("what")
 }

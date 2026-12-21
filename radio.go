@@ -2,8 +2,6 @@ package main
 
 import (
 	"fmt"
-	"math"
-	"regexp"
 	"strings"
 	"sync"
 )
@@ -16,43 +14,51 @@ const (
 )
 
 type Msg struct {
-	Text    string  `json:"text"`
-	Who     string  `json:"who"` // spotter, engineer, you
-	At      float64 `json:"at"`
-	Key     string  `json:"-"`
-	Prio    int     `json:"-"`
-	Expires float64 `json:"-"`
-	Soft    bool    `json:"-"` // spotter reminder: waits its turn instead of interrupting
+	Text    string
+	Clips   []string
+	Who     string // spotter, engineer, you
+	At      float64
+	Key     string
+	Prio    int
+	Made    float64
+	Expires float64
+	Soft    bool // spotter reminder: waits its turn instead of interrupting
 	again   bool
 }
 
+// length is roughly how long the message takes to say, in seconds.
+func (m *Msg) length() float64 {
+	n := 0
+	for _, c := range m.Clips {
+		n += len(c)
+	}
+	return 0.5 + float64(n)*0.056 + 0.06*float64(len(m.Clips))
+}
+
 type Speaker interface {
-	Start(text, voice string, rate, volume int)
+	Start(m Msg, c Config)
 	Stop()
 	Busy() bool
 }
 
-// Radio decides what gets said, in what order, and what is no longer worth saying.
+// Radio decides what gets said, in what order, when there's room for it, and what is no longer worth saying.
 type Radio struct {
 	mu     sync.Mutex
 	q      []Msg
 	cur    *Msg
 	log    []Msg
 	seq    int
-	last   string
+	last   *Msg
 	sp     Speaker
 	cfg    func() Config
 	freeAt float64
 }
 
-func (r *Radio) say(now float64, prio int, key string, ttl float64, format string, a ...any) {
+func (r *Radio) say(now float64, who string, prio int, key string, ttl float64, fs []frag) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	m := Msg{Text: fmt.Sprintf(format, a...), Who: "engineer", Key: key, Prio: prio, Expires: now + ttl}
-	if prio == pSpotter {
-		m.Who = "spotter"
-	}
-	m.Soft = prio == pSpotter && strings.HasPrefix(m.Text, "Still")
+	m := Msg{Text: show(fs), Clips: clips(fs), Who: who, Key: key, Prio: prio, Made: now, Expires: now + ttl}
+	m.Soft = who == "spotter" && strings.HasPrefix(m.Text, "Still")
 	keep := r.q[:0]
 	for _, x := range r.q { // newer news replaces older news on the same subject
 		if key == "" || x.Key != key {
@@ -75,11 +81,11 @@ func (r *Radio) push(m Msg) {
 	}
 }
 
-// tick is called every frame. hold is true when the driver is busy: only urgent calls go out then.
-func (r *Radio) tick(now float64, hold bool) {
+// tick is called every frame. room is how many seconds of straight are left before the driver is busy,
+// and most is the longest the track ever offers.
+func (r *Radio) tick(now, room, most float64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	cfg := r.cfg()
 	keep := r.q[:0]
 	for _, m := range r.q {
 		if m.Expires >= now {
@@ -89,11 +95,19 @@ func (r *Radio) tick(now float64, hold bool) {
 	r.q = keep
 	busy := r.sp.Busy()
 	if !busy && r.cur != nil {
-		r.cur, r.freeAt = nil, now+0.25
+		r.cur, r.freeAt = nil, now+0.4
 	}
 	best := -1
-	for i, m := range r.q {
-		if hold && m.Prio >= pNormal {
+	for i := range r.q {
+		m := &r.q[i]
+		switch {
+		case m.Prio == pSpotter:
+		case m.Prio == pUrgent:
+			if room <= 0 && now-m.Made < 1.5 { // let him get the braking done
+				continue
+			}
+		// wait for a straight long enough to finish on, getting less fussy as the news gets older
+		case room < min(m.length(), most*0.8)*max(0.35, 1-(now-m.Made)/20):
 			continue
 		}
 		if best < 0 || m.Prio < r.q[best].Prio {
@@ -121,70 +135,16 @@ func (r *Radio) tick(now float64, hold bool) {
 	m.At = now
 	r.cur = &m
 	r.push(m)
-	if m.Who == "engineer" {
-		r.last = m.Text
+	if m.Who == "engineer" && m.Key != "answer" {
+		r.last = &m
 	}
-	voice, rate := cfg.EngineerVoice, cfg.Rate
-	if m.Who == "spotter" {
-		voice, rate = cfg.SpotterVoice, cfg.Rate+2
-	}
-	r.sp.Start(spoken(m.Text), voice, rate, cfg.Volume)
-}
-
-var (
-	reLap = regexp.MustCompile(`(\d+):(\d\d)\.(\d)`)
-	rePos = regexp.MustCompile(`\bP(\d+)`)
-	reDec = regexp.MustCompile(`(\d+)\.(\d+)`)
-)
-
-// spoken turns display text into something a voice reads naturally.
-func spoken(s string) string {
-	s = reLap.ReplaceAllStringFunc(s, func(x string) string {
-		m := reLap.FindStringSubmatch(x)
-		sec := m[2]
-		if sec == "00" {
-			sec = "dead"
-		} else if sec[0] == '0' {
-			sec = "oh " + sec[1:]
-		}
-		return m[1] + " " + sec + " point " + m[3]
-	})
-	s = rePos.ReplaceAllString(s, "P $1")
-	return reDec.ReplaceAllString(s, "$1 point $2")
+	r.sp.Start(m, r.cfg())
 }
 
 func lapStr(t float64) string {
 	if t <= 0 {
-		return "no time"
+		return "-"
 	}
-	n := int(math.Round(t * 10))
+	n := int(t*10 + 0.5)
 	return fmt.Sprintf("%d:%02d.%d", n/600, n/10%60, n%10)
-}
-
-// secs says a gap the way a person would.
-func secs(t float64) string {
-	t = math.Abs(t)
-	n := int(math.Round(t * 10))
-	switch {
-	case n == 0:
-		return "under a tenth"
-	case n == 1:
-		return "a tenth"
-	case n < 10:
-		return numWord(n) + " tenths"
-	}
-	return fmt.Sprintf("%.1f seconds", t)
-}
-func numWord(n int) string {
-	w := strings.Fields("zero one two three four five six seven eight nine ten")
-	if n >= 0 && n < len(w) {
-		return w[n]
-	}
-	return fmt.Sprint(n)
-}
-func plural(n int, s string) string {
-	if n == 1 {
-		return "1 " + s
-	}
-	return fmt.Sprintf("%d %ss", n, s)
 }

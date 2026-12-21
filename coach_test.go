@@ -2,7 +2,6 @@ package main
 
 import (
 	"math"
-	"strings"
 	"testing"
 )
 
@@ -41,8 +40,7 @@ func TestCoachFindsEarlyBraking(t *testing.T) {
 		t.Fatalf("%d corners", len(c.Corners))
 	}
 	k := c.Corners[0]
-	t.Logf("%+v tip %q", k, c.tip())
-	if k.Loss < 0.07 || math.Abs(k.BrakeEarly-20) > 6 || !strings.Contains(c.tip(), "early") {
-		t.Errorf("wrong diagnosis")
+	if k.Loss < 0.07 || math.Abs(k.BrakeEarly-20) > 6 || k.Kind != "early" {
+		t.Errorf("wrong diagnosis: %+v", k)
 	}
 }

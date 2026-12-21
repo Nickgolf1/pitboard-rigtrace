@@ -21,8 +21,10 @@ type Config struct {
 	PitLoss        float64 `json:"pitLoss"`
 	BrakeBeep      bool    `json:"brakeBeep"`
 	BrakeLead      float64 `json:"brakeLead"`
-	EngineerVoice  string  `json:"engineerVoice"`
-	SpotterVoice   string  `json:"spotterVoice"`
+	EngineerVoice  string  `json:"engVoice"` // one of ours, or the name of a Windows voice
+	SpotterVoice   string  `json:"spotVoice"`
+	Swear          int     `json:"swear"` // 0 off, 1 some, 2 lots
+	RadioSound     bool    `json:"radioSound"`
 	Rate           int     `json:"rate"`
 	Volume         int     `json:"volume"`
 	Mic            bool    `json:"mic"`
@@ -35,11 +37,12 @@ type Config struct {
 }
 
 func defaults() Config {
-	return Config{AutoUpdate: true, Spotter: true, Engineer: true, Coach: true, LapTimes: true, QuietInCorners: true, GapEvery: 1, PitLoss: 35, BrakeLead: 0.6, Rate: 1, Volume: 100}
+	return Config{AutoUpdate: true, EngineerVoice: "Mack", SpotterVoice: "Kip", Swear: 1, RadioSound: true, Spotter: true, Engineer: true, Coach: true, LapTimes: true, QuietInCorners: true, GapEvery: 1, PitLoss: 35, BrakeLead: 0.6, Rate: 0, Volume: 100}
 }
 
 func (c *Config) tidy() {
 	lim := func(p *int, a, b int) { *p = max(a, min(b, *p)) }
+	lim(&c.Swear, 0, 2)
 	lim(&c.Rate, -5, 7)
 	lim(&c.Volume, 0, 100)
 	lim(&c.GapEvery, 0, 20)

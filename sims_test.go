@@ -17,11 +17,9 @@ func (b buf) str(o int, s string) { copy(b[o:], s) }
 
 func sides(t *testing.T, f *Frame) (l, r int) {
 	t.Helper()
-	cfg := defaults()
-	rd := &Radio{sp: &fakeSpeaker{}, cfg: func() Config { return cfg }}
 	var s Spotter
 	for i := 0; i < 20; i++ {
-		s.tick(f, float64(i)*0.02, rd)
+		s.tick(f, float64(i)*0.02, func(string) {})
 	}
 	return s.l.n, s.r.n
 }
@@ -168,13 +166,5 @@ func TestJunk(t *testing.T) { // half-written or unexpected memory must never cr
 		(&iracing{}).parse(b[:n], nil, 0)
 		(&lmu{}).parse(b[:n], nil, 0)
 		(&evo{}).parse(b[:n], [][]byte{b[:min(n, 800)], b[:min(n, 100)]}, 0)
-	}
-}
-
-func TestSpoken(t *testing.T) {
-	for a, b := range map[string]string{"1:32.4, best.": "1 32 point 4, best.", "1:04.2": "1 oh 4 point 2", "P4 now": "P 4 now", "2.3 seconds": "2 point 3 seconds"} {
-		if g := spoken(a); g != b {
-			t.Errorf("%q -> %q", a, g)
-		}
 	}
 }

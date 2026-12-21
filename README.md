@@ -15,6 +15,11 @@ Install Go 1.24 or newer, then in this folder:
     go test .
     go build -trimpath -ldflags "-s -w -H windowsgui" -o "Pitboard for Rig Trace.exe" .
 
+## Voices
+
+Mack, Jess and Kip are blends of [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) voices (Apache-2.0), not copies of real people.
+`lines.go` holds everything they can say. Change a line and the release job records it again.
+
 ## Where things are
 
 - `main_windows.go`: the strip window, menu and tray icon, and how it follows Rig Trace

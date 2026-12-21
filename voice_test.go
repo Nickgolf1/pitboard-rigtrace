@@ -1,0 +1,48 @@
+package main
+
+import (
+	"math"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestPack(t *testing.T) {
+	n := 8000
+	pcm := make([]int16, n)
+	for i := range pcm {
+		pcm[i] = int16(16384 * math.Sin(2*math.Pi*440*float64(i)/16000))
+	}
+	x, bad := decode(encode(pcm), n), 0.0
+	for i := 400; i < n; i++ {
+		bad = max(bad, math.Abs(x[i]-float64(pcm[i])/32768))
+	}
+	if bad > 0.03 {
+		t.Fatalf("sound is off by %.3f", bad)
+	}
+	f := filepath.Join(t.TempDir(), "v.pbv")
+	if err := writePack(f, 16000, pcm, map[string][2]int{"One.": {0, n}, "two": {100, n - 100}}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := openPack(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.f.Close()
+	if !p.has([]string{"One.", "two"}) || p.has([]string{"three"}) {
+		t.Error("index is wrong")
+	}
+	for _, radio := range []bool{false, true} {
+		s, err := p.render([]string{"One.", "two"}, 100, radio)
+		if err != nil || len(s) < 2*n-100 {
+			t.Fatal(len(s), err)
+		}
+	}
+	if _, err := p.render([]string{"three"}, 100, true); err == nil {
+		t.Error("a missing clip should be an error")
+	}
+	os.WriteFile(f, []byte("PBV1\xff\xff\xff\x7f"), 0o644)
+	if _, err := openPack(f); err == nil {
+		t.Error("a damaged file should be refused")
+	}
+}

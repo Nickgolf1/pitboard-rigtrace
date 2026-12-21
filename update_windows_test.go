@@ -23,6 +23,19 @@ func TestFetchFile(t *testing.T) {
 	}
 }
 
+// The sound card calls should fail cleanly on a machine without one.
+func TestWave(t *testing.T) {
+	w := &wave{}
+	err := w.play(make([]int16, 1600), 16000)
+	t.Log("play:", err)
+	if err == nil {
+		w.stop()
+	}
+	if w.busy() {
+		t.Error("still busy after stopping")
+	}
+}
+
 func TestVoices(t *testing.T) { t.Log(voices()) }
 
 // Setting and reading back proves the speech calls land where they should, even without a sound card.

@@ -36,15 +36,17 @@ type Engineer struct {
 	beep    func()
 	beepAt  int
 
-	lap       int
-	lapAt     float64
-	lapFuel   float64
-	lapEnergy float64
-	lapPit    bool
-	lapWasPit bool
-	fuelLaps  []float64
-	engyLaps  []float64
-	times     []float64
+	lap                 int
+	lapAt               float64
+	lapFuel             float64
+	lapEnergy           float64
+	lapPit              bool
+	lapWasPit           bool
+	badSince            float64
+	deleted, wasDeleted bool // this lap and the one before
+	fuelLaps            []float64
+	engyLaps            []float64
+	times               []float64
 
 	posNow, posSaid int
 	posAt           float64
@@ -263,6 +265,15 @@ func (e *Engineer) laps(f *Frame, now float64, clean bool) {
 	if clean {
 		e.pendClean = true
 	}
+	// a deleted lap: the sim has to say so for a full second, on a lap that was being timed
+	if f.LapValid || e.lapPit || now-e.lapAt < 3 {
+		e.badSince = now
+	} else if !e.deleted && now-e.badSince > 1 {
+		e.deleted = true
+		if !f.Race && !e.quiet && e.cfg().Engineer {
+			e.call(now, pNormal, "invalid", 15, "invalid")
+		}
+	}
 	if f.Fuel > e.pf.Fuel+0.3 { // refuelled
 		e.lapPit = true
 	}
@@ -275,7 +286,8 @@ func (e *Engineer) laps(f *Frame, now float64, clean bool) {
 				e.engyLaps = tail(append(e.engyLaps, u), 5)
 			}
 		}
-		e.lapWasPit = e.lapPit && e.lap > 0
+		e.lapWasPit = e.lapPit
+		e.wasDeleted, e.deleted, e.badSince = e.deleted, false, now
 		e.lap, e.lapAt, e.lapFuel, e.lapEnergy, e.lapPit = f.Lap, now, f.Fuel, f.Energy, f.InPit
 		e.pendLap, e.pendAt = true, now
 	}
@@ -365,8 +377,11 @@ func (e *Engineer) lapDone(f *Frame, now float64) {
 	e.report(f, now)
 	switch {
 	case t <= 15:
-	case !e.pendClean:
+	case e.wasDeleted:
 		e.call(now, pNormal, "lap", 40, "notclean", fLap(t))
+	case e.lapWasPit: // out laps and part laps: nothing worth saying
+	case !e.pendClean || e.coach.Ref == nil:
+		e.call(now, pNormal, "lap", 40, "lap", fLap(t))
 	case pb:
 		e.call(now, pNormal, "lap", 40, "best", fLap(t))
 	default:
@@ -672,9 +687,6 @@ func (e *Engineer) flags(f *Frame, now float64) {
 		} else if e.every(now, "inc", 45) {
 			e.call(now, pChatter, "inc", 25, "inc", fNum(f.Incidents))
 		}
-	}
-	if !f.LapValid && p.LapValid && !f.InPit && !f.Race && !e.quiet {
-		e.call(now, pNormal, "invalid", 12, "invalid")
 	}
 }
 

@@ -123,7 +123,6 @@ func (s *lmu) parse(b []byte, _ [][]byte, now float64) *Frame {
 	if ve := me.f32("ve", 0); ve > 0.0001 && ve <= 1 {
 		f.Energy = ve
 	}
-	f.LapValid = me.u8("lapInvalid", 0) == 0
 	f.HasLimiter = me.u8("limAvail", 0) != 0
 	f.Limiter = me.u8("limiter", 0) != 0 || me.u8("limActive", 0) != 0
 	f.Overheat = me.u8("overheat", 0) != 0
@@ -172,6 +171,9 @@ func (s *lmu) parse(b []byte, _ [][]byte, now float64) *Frame {
 			f.LastLap, f.BestLap = car.Last, car.Best
 			f.Blue = c.u8("flag", 0) == 6
 			f.Penalties = c.i16("penalties")
+			// countLap 2 means the game is still counting this lap's time. The other flag also gets set
+			// when the lap stands, so a lap is only deleted when the game says both.
+			f.LapValid = me.u8("lapInvalid", 0) == 0 || c.u8("countLap", 0) == 2
 			f.Driving = in.u8("realtime", 0) != 0 && c.u8("control", 0) == 0
 			if ml := in.i32("maxLaps"); ml > 0 && ml < 10000 {
 				f.LapsLeft = max(0, ml-car.Laps)

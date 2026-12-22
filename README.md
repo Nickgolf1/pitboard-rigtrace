@@ -3,7 +3,8 @@
 Adds a spotter, race engineer and lap coach to the Rig Trace overlay, for iRacing, Le Mans Ultimate and Assetto Corsa EVO.
 Rig Trace itself is not modified.
 
-Put `Pitboard for Rig Trace.exe` in the same folder as Rig Trace and run it. It starts Rig Trace and attaches a strip to it.
+Put `Pitboard for Rig Trace.exe` in the same folder as `RigTrace-Lite.exe` and run it. It starts Lite, never the full Rig Trace, and attaches a strip to it.
+`go run . bundle <pitboard.exe> <rigtrace-lite.exe> <out.exe>` makes a single file that carries Lite inside; updates keep it.
 Right-click the strip, or its tray icon, for every setting. Settings, best laps and `log.txt` are in `%APPDATA%\Pitboard for Rig Trace`.
 
 It checks this page for a new version when it starts and updates itself. Turn that off under **Updates** in the menu.

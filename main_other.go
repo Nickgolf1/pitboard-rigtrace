@@ -95,6 +95,18 @@ func main() {
 			panic(err)
 		}
 		fmt.Println(want.Name, len(at), "new,", len(keep), "kept")
+	case len(os.Args) > 4 && os.Args[1] == "bundle": // bundle <pitboard.exe> <rigtrace-lite.exe> <out.exe>
+		a, err := os.ReadFile(os.Args[2])
+		if err != nil {
+			panic(err)
+		}
+		l, err := os.ReadFile(os.Args[3])
+		if err != nil {
+			panic(err)
+		}
+		if err := os.WriteFile(os.Args[4], bundle(a, l), 0o755); err != nil {
+			panic(err)
+		}
 	case len(os.Args) > 4 && os.Args[1] == "wav": // wav <pack> <out.wav> <clip|clip|...>
 		p, err := openPack(os.Args[2])
 		if err != nil {

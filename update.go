@@ -93,6 +93,11 @@ func update(exe, dataDir string, fetch func(url, file string) error) (string, er
 	if h := sha256.Sum256(b); !strings.EqualFold(hex.EncodeToString(h[:]), r.SHA256) || len(b) < 2 || string(b[:2]) != "MZ" {
 		return "", errors.New("the download was damaged")
 	}
+	if lite, _ := readBundle(exe); lite != nil { // carry the built-in Rig Trace Lite over to the new version
+		if err := os.WriteFile(tmp, bundle(b, lite), 0o755); err != nil {
+			return "", err
+		}
+	}
 	if err := os.WriteFile(mark, []byte(r.Version), 0o644); err != nil {
 		return "", err
 	}

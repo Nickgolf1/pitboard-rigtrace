@@ -92,6 +92,7 @@ type ui struct {
 	alpha      byte
 	fonts      map[[2]int]uintptr
 	rigSeen    bool
+	toldFull   bool
 	rigGone    time.Time
 	lastRig    rect
 	drag       bool
@@ -108,18 +109,49 @@ type ui struct {
 
 var u *ui
 
-func findRig() uintptr { return call(u32, "FindWindowW", uintptr(unsafe.Pointer(wstr(rigClass))), 0) }
+// findRig finds the Rig Trace Lite window. The full Rig Trace may use the same kind of window,
+// so it goes by the program each one belongs to. other is true when only a different one is open.
+func findRig() (lite uintptr, other bool) {
+	for h, i := uintptr(0), 0; i < 20; i++ {
+		h = call(u32, "FindWindowExW", 0, h, uintptr(unsafe.Pointer(wstr(rigClass))), 0)
+		if h == 0 {
+			break
+		}
+		var pid uint32
+		call(u32, "GetWindowThreadProcessId", h, uintptr(unsafe.Pointer(&pid)))
+		p := call(k32, "OpenProcess", 0x1000, 0, uintptr(pid))
+		if p == 0 {
+			other = true
+			continue
+		}
+		var buf [1024]uint16
+		n := uint32(len(buf))
+		ok := call(k32, "QueryFullProcessImageNameW", p, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n)))
+		syscall.CloseHandle(syscall.Handle(p))
+		if ok != 0 && isLite(syscall.UTF16ToString(buf[:n])) {
+			return h, false
+		}
+		other = true
+	}
+	return 0, other
+}
 
-// rigFile looks for the Rig Trace program in the same folder as this one.
-func rigFile() string {
+// rigFile is the Rig Trace Lite to start: the built-in one, or one in the same folder. Never the full version.
+func rigFile(data string) string {
 	me, err := os.Executable()
 	if err != nil {
 		return ""
 	}
+	p, err := unpackLite(me, data)
+	if err != nil {
+		log.Print("built-in Rig Trace Lite: ", err)
+	}
+	if p != "" {
+		return p
+	}
 	es, _ := os.ReadDir(filepath.Dir(me))
 	for _, e := range es {
-		n := strings.ToLower(e.Name())
-		if strings.HasSuffix(n, ".exe") && !strings.HasPrefix(n, "pitboard") && strings.Contains(strings.NewReplacer(" ", "", "-", "", "_", "").Replace(n), "rigtrace") {
+		if isLite(e.Name()) {
 			return filepath.Join(filepath.Dir(me), e.Name())
 		}
 	}
@@ -152,15 +184,15 @@ func main() {
 	if slices.Contains(os.Args[1:], "-demo") {
 		a.demo = newDemo()
 	}
-	u = &ui{a: a, talk: tk, fonts: map[[2]int]uintptr{}, scale: 1, rigPath: rigFile(), voiceNames: voices()}
-	if findRig() == 0 {
+	u = &ui{a: a, talk: tk, fonts: map[[2]int]uintptr{}, scale: 1, rigPath: rigFile(st.dir), voiceNames: voices()}
+	if h, _ := findRig(); h == 0 {
 		if u.rigPath != "" {
 			if err := exec.Command(u.rigPath).Start(); err != nil {
 				log.Print("starting Rig Trace: ", err)
-				a.say("Couldn't start Rig Trace. Start it yourself and I'll attach", 15)
+				a.say("Couldn't start Rig Trace Lite. Start it yourself and I'll attach", 15)
 			}
 		} else {
-			a.say("Put me in the same folder as Rig Trace, or start it and I'll attach", 15)
+			a.say("Put me in the same folder as Rig Trace Lite, or start it and I'll attach", 15)
 		}
 	}
 	go tk.fetchVoices()
@@ -326,8 +358,14 @@ func (x *ui) follow() {
 		x.rig, x.rigGone = 0, time.Now()
 	}
 	if x.rig == 0 && x.tick%10 == 1 {
-		if x.rig = findRig(); x.rig != 0 {
+		h, other := findRig()
+		if x.rig = h; h != 0 {
 			x.rigSeen = true
+		} else if other && !x.rigSeen && x.tick > 200 && !x.toldFull {
+			x.toldFull = true
+			a.mu.Lock()
+			a.say("The full Rig Trace is open. Close it, then start me again for Lite", 15)
+			a.mu.Unlock()
 		}
 	}
 	if x.rig == 0 && x.rigSeen && time.Since(x.rigGone) > 3*time.Second { // Rig Trace was closed, so close too

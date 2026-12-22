@@ -17,7 +17,13 @@ public static class W {
 '@
 $dir = "$env:RUNNER_TEMP\app"; New-Item -Force -ItemType Directory $dir | Out-Null
 go build -ldflags "-H windowsgui -X main.version=99.0.0 -X main.repo=$env:GITHUB_REPOSITORY" -o "$dir\Pitboard for Rig Trace.exe" .
-go build -ldflags "-H windowsgui" -o "$dir\RigTrace-Lite.exe" ./standin
+go build -ldflags "-H windowsgui" -o "$dir\RigTrace.exe" ./standin
+# build the stand-in into the program the way a real copy carries Rig Trace Lite. The one left beside it plays the full version.
+$app = [IO.File]::ReadAllBytes("$dir\Pitboard for Rig Trace.exe"); $lite = [IO.File]::ReadAllBytes("$dir\RigTrace.exe")
+$sha = [Security.Cryptography.SHA256]::Create().ComputeHash($lite)
+$fs = [IO.File]::Create("$dir\Pitboard for Rig Trace.exe")
+foreach ($part in $app, $lite, $sha, [BitConverter]::GetBytes([uint64]$lite.Length), [Text.Encoding]::ASCII.GetBytes('PBRIGTR1')) { $fs.Write($part, 0, $part.Length) }
+$fs.Close()
 $script:bad = 0
 function Check($what, $ok) { if ($ok) { "ok    $what" } else { "FAIL  $what"; $script:bad++ } }
 function Rect($h) { $r = New-Object R; [void][W]::GetWindowRect($h, [ref]$r); $r }
@@ -25,7 +31,9 @@ function Shot($n, $x, $y, $w, $h) { $b = New-Object Drawing.Bitmap $w, $h; $g = 
 $p = Start-Process "$dir\Pitboard for Rig Trace.exe" -ArgumentList '-demo' -PassThru
 Start-Sleep 4
 $rig = [W]::FindWindow('RigTraceOnlyWindow', [NullString]::Value); $me = [W]::FindWindow('PitboardForRigTrace', [NullString]::Value)
-Check 'starts Rig Trace from the same folder' ($rig -ne 0)
+Check 'starts the built-in Rig Trace Lite' ($rig -ne 0 -and @(Get-Process RigTrace-Lite -ErrorAction SilentlyContinue).Count -eq 1)
+Check 'leaves the full Rig Trace alone' (@(Get-Process RigTrace -ErrorAction SilentlyContinue).Count -eq 0)
+Check 'unpacked copy is identical' ((Get-FileHash "$env:APPDATA\Pitboard for Rig Trace\RigTrace-Lite.exe").Hash -eq (Get-FileHash "$dir\RigTrace.exe").Hash)
 Check 'opens its strip' ($me -ne 0)
 $a = Rect $rig; $b = Rect $me
 "rig $($a.L),$($a.T),$($a.Rt),$($a.B)  strip $($b.L),$($b.T),$($b.Rt),$($b.B)"

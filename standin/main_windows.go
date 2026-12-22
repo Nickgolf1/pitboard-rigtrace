@@ -7,10 +7,15 @@ import (
 	"unsafe"
 )
 
+//go:uintptrescapes
+func call(d *syscall.LazyDLL, n string, a ...uintptr) uintptr {
+	r, _, _ := d.NewProc(n).Call(a...)
+	return r
+}
+
 func main() {
 	runtime.LockOSThread()
 	u, k, g := syscall.NewLazyDLL("user32.dll"), syscall.NewLazyDLL("kernel32.dll"), syscall.NewLazyDLL("gdi32.dll")
-	call := func(d *syscall.LazyDLL, n string, a ...uintptr) uintptr { r, _, _ := d.NewProc(n).Call(a...); return r }
 	inst := call(k, "GetModuleHandleW", 0)
 	name, _ := syscall.UTF16PtrFromString("RigTraceOnlyWindow")
 	wc := struct {

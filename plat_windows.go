@@ -111,6 +111,7 @@ const (
 	vWaitDone  = 32
 )
 
+//go:uintptrescapes
 func (o *comObj) call(i int, a ...uintptr) uintptr {
 	r, _, _ := syscall.SyscallN(o.vt[i], append([]uintptr{uintptr(unsafe.Pointer(o))}, a...)...)
 	return r

@@ -26,7 +26,11 @@ var (
 
 const rigClass = "RigTraceOnlyWindow"
 
-func call(d *syscall.LazyDLL, n string, a ...uintptr) uintptr { // UI thread only
+// call runs a Windows function. UI thread only. The directive matters: it keeps anything pointed to
+// by an argument in one place, and alive, until Windows has finished with it.
+//
+//go:uintptrescapes
+func call(d *syscall.LazyDLL, n string, a ...uintptr) uintptr {
 	p := procs[n]
 	if p == nil {
 		p = d.NewProc(n)

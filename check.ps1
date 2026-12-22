@@ -66,7 +66,8 @@ $cfg = "$env:APPDATA\Pitboard for Rig Trace\settings.json"
 $exe = "$dir\Pitboard for Rig Trace.exe"; Rename-Item "$exe.old" 'Pitboard for Rig Trace.exe'
 function Again { $script:p = Start-Process $exe -ArgumentList '-demo' -PassThru; Start-Sleep 5
   $script:rig = [W]::FindWindow('RigTraceOnlyWindow', [NullString]::Value); $script:me = [W]::FindWindow('PitboardForRigTrace', [NullString]::Value) }
-function Stop-Both { [void][W]::PostMessage($rig, 0x10, 0, 0); Start-Sleep 6 }
+function Procs { (Get-Process | Where-Object { $_.Path -like "*Pitboard*" -or $_.Name -like 'RigTrace*' } | ForEach-Object { "$($_.Name)#$($_.Id)" }) -join ' ' }
+function Stop-Both { $was = Procs; [void][W]::PostMessage($script:rig, 0x10, 0, 0); Start-Sleep 7; Write-Host "closing: $was -> $(Procs) (rig window $($script:rig))" }
 Again; $a = Rect $rig; $b = Rect $me
 "rig $($a.L),$($a.T)  strip $($b.L),$($b.T)"
 Check 'puts Rig Trace back where it was' ($a.L -eq 100 -and $a.T -eq 60)
@@ -75,6 +76,7 @@ Stop-Both
 $j = Get-Content $cfg -Raw | ConvertFrom-Json; $j.dock = 'free'; $j.x = 300; $j.y = 500; $j | ConvertTo-Json | Set-Content $cfg -Encoding ascii
 "before: " + ((Get-Content $cfg -Raw) -replace '\s+', '')
 Again; $b = Rect $me
+"running: $(Procs)"
 "after: " + ((Get-Content $cfg -Raw) -replace '\s+', '')
 "strip $($b.L),$($b.T),$($b.Rt),$($b.B)  screen $([Windows.Forms.SystemInformation]::VirtualScreen)"
 Check 'unlocked strip opens where it was dragged' ($b.L -eq 300 -and $b.T -eq 500)

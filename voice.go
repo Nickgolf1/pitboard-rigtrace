@@ -19,6 +19,7 @@ type recipe struct {
 	Spotter bool               `json:"spotter"`
 	About   string             `json:"about"`
 	Blend   map[string]float64 `json:"blend"`
+	Engine  string             `json:"engine"` // kokoro, or chatterbox speaking in the blended voice
 	Lang    string             `json:"lang"`
 	Speed   float64            `json:"speed"`
 	Clips   []string           `json:"clips"`
@@ -27,10 +28,33 @@ type recipe struct {
 func recipes() []recipe {
 	eng, spot := allClips(lines, true), allClips(spotLines, false)
 	return []recipe{
-		{"Mack", false, "calm, British", map[string]float64{"bm_george": 0.45, "bm_fable": 0.3, "am_michael": 0.25}, "en-gb", 1.12, eng},
-		{"Jess", false, "sharp, British", map[string]float64{"bf_emma": 0.65, "af_heart": 0.35}, "en-gb", 1.12, eng},
-		{"Kip", true, "quick, for the spotter", map[string]float64{"am_puck": 0.5, "am_fenrir": 0.25, "bm_george": 0.25}, "en-gb", 1.28, spot},
+		{"Mack", false, "calm, British", map[string]float64{"bm_george": 0.45, "bm_fable": 0.3, "am_michael": 0.25}, "chatterbox", "en-gb", 1.12, eng},
+		{"Jess", false, "sharp, British", map[string]float64{"bf_emma": 0.65, "af_heart": 0.35}, "chatterbox", "en-gb", 1.12, eng},
+		{"Kip", true, "quick, for the spotter", map[string]float64{"am_puck": 0.5, "am_fenrir": 0.25, "bm_george": 0.25}, "kokoro", "en-gb", 1.28, spot},
 	}
+}
+
+// id marks recordings made the same way, so unchanged lines can be reused.
+func (r recipe) id() string {
+	r.Clips, r.About = nil, ""
+	b, _ := json.Marshal(r)
+	h := sha1.Sum(b)
+	return hex.EncodeToString(h[:5])
+}
+
+// missing drops the clips an earlier pack of the same voice already has.
+func (r recipe) missing(old *pack) recipe {
+	if old == nil || old.Recipe != r.id() {
+		return r
+	}
+	var c []string
+	for _, x := range r.Clips {
+		if _, ok := old.Clips[x]; !ok {
+			c = append(c, x)
+		}
+	}
+	r.Clips = c
+	return r
 }
 
 // voicesVersion changes whenever a line or a recipe does, which makes a new recording.
@@ -51,10 +75,11 @@ func ourVoice(name string) bool {
 
 // pack is a file of recorded clips. Only the index is kept in memory.
 type pack struct {
-	f     *os.File
-	base  int64
-	Rate  int               `json:"rate"`
-	Clips map[string][2]int `json:"clips"` // where it starts, and how many samples
+	f      *os.File
+	base   int64
+	Rate   int               `json:"rate"`
+	Recipe string            `json:"recipe"`
+	Clips  map[string][2]int `json:"clips"` // where it starts, and how many samples
 }
 
 func openPack(path string) (*pack, error) {
@@ -168,7 +193,7 @@ func encode(s []int16) []byte {
 }
 
 // writePack squeezes raw recordings into a voice file. at gives each clip's first sample and length.
-func writePack(path string, rate int, pcm []int16, at map[string][2]int) error {
+func writePack(path, id string, rate int, pcm []int16, at map[string][2]int, old *pack, keep []string) error {
 	var data []byte
 	idx := map[string][2]int{}
 	for c, e := range at {
@@ -178,7 +203,16 @@ func writePack(path string, rate int, pcm []int16, at map[string][2]int) error {
 		idx[c] = [2]int{len(data), e[1]}
 		data = append(data, encode(pcm[e[0]:e[0]+e[1]])...)
 	}
-	h, err := json.Marshal(map[string]any{"rate": rate, "clips": idx})
+	for _, c := range keep { // carried over from the last recording as they are
+		e := old.Clips[c]
+		b := make([]byte, (e[1]+1)/2)
+		if _, err := old.f.ReadAt(b, old.base+int64(e[0])); err != nil {
+			return err
+		}
+		idx[c] = [2]int{len(data), e[1]}
+		data = append(data, b...)
+	}
+	h, err := json.Marshal(map[string]any{"rate": rate, "clips": idx, "recipe": id})
 	if err != nil {
 		return err
 	}

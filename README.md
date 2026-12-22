@@ -17,7 +17,7 @@ Install Go 1.24 or newer, then in this folder:
 
 ## Voices
 
-Mack, Jess and Kip are blends of [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) voices (Apache-2.0), not copies of real people.
+Mack, Jess and Kip are blends of [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) voices (Apache-2.0), not copies of real people. Mack and Jess are performed with [Chatterbox](https://github.com/resemble-ai/chatterbox) (MIT).
 `lines.go` holds everything they can say. Change a line and the release job records it again.
 
 ## Where things are

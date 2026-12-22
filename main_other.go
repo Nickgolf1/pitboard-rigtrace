@@ -13,12 +13,37 @@ import (
 
 // Away from Windows this only helps to build the voices.
 func main() {
+	old := func(dir, name string) *pack { // earlier recordings, if there are any
+		p, err := openPack(filepath.Join(dir, name+".pbv"))
+		if err != nil {
+			return nil
+		}
+		return p
+	}
 	switch {
 	case len(os.Args) > 1 && os.Args[1] == "version":
 		fmt.Println(voicesVersion())
-	case len(os.Args) > 1 && os.Args[1] == "script":
-		json.NewEncoder(os.Stdout).Encode(recipes())
-	case len(os.Args) > 4 && os.Args[1] == "pack": // pack <voice> <folder> <out.pbv>
+	case len(os.Args) > 2 && os.Args[1] == "script": // script <old folder>: what still needs recording
+		var o []recipe
+		for _, r := range recipes() {
+			o = append(o, r.missing(old(os.Args[2], r.Name)))
+		}
+		json.NewEncoder(os.Stdout).Encode(o)
+	case len(os.Args) > 2 && os.Args[1] == "plan": // plan <old folder>: how to share the work out
+		type part struct {
+			Voice string `json:"voice"`
+			Part  int    `json:"part"`
+			Parts int    `json:"parts"`
+		}
+		o := []part{}
+		for _, r := range recipes() {
+			n := (len(r.missing(old(os.Args[2], r.Name)).Clips) + 189) / 190
+			for i := 0; i < n; i++ {
+				o = append(o, part{r.Name, i, n})
+			}
+		}
+		json.NewEncoder(os.Stdout).Encode(map[string]any{"include": o})
+	case len(os.Args) > 5 && os.Args[1] == "pack": // pack <voice> <folder> <old folder> <out.pbv>
 		var want recipe
 		for _, r := range recipes() {
 			if r.Name == os.Args[2] {
@@ -27,7 +52,7 @@ func main() {
 		}
 		parts, _ := filepath.Glob(filepath.Join(os.Args[3], os.Args[2]+"-*.json"))
 		var pcm []int16
-		at, rate := map[string][2]int{}, 0
+		at, rate := map[string][2]int{}, 16000
 		for _, p := range parts {
 			raw, err := os.ReadFile(strings.TrimSuffix(p, ".json") + ".s16")
 			if err != nil {
@@ -49,15 +74,27 @@ func main() {
 				pcm = append(pcm, int16(binary.LittleEndian.Uint16(raw[i:])))
 			}
 		}
-		for _, c := range want.Clips {
-			if _, ok := at[c]; !ok {
-				panic("not recorded: " + c)
-			}
+		was := old(os.Args[4], want.Name)
+		if was != nil && was.Recipe != want.id() {
+			was = nil
 		}
-		if err := writePack(os.Args[4], rate, pcm, at); err != nil {
+		var keep []string
+		for _, c := range want.Clips {
+			if _, ok := at[c]; ok {
+				continue
+			}
+			if was != nil {
+				if _, ok := was.Clips[c]; ok {
+					keep = append(keep, c)
+					continue
+				}
+			}
+			panic("not recorded: " + c)
+		}
+		if err := writePack(os.Args[5], want.id(), rate, pcm, at, was, keep); err != nil {
 			panic(err)
 		}
-		fmt.Println(want.Name, len(at), "clips")
+		fmt.Println(want.Name, len(at), "new,", len(keep), "kept")
 	case len(os.Args) > 4 && os.Args[1] == "wav": // wav <pack> <out.wav> <clip|clip|...>
 		p, err := openPack(os.Args[2])
 		if err != nil {

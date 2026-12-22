@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -21,7 +22,7 @@ func TestPack(t *testing.T) {
 		t.Fatalf("sound is off by %.3f", bad)
 	}
 	f := filepath.Join(t.TempDir(), "v.pbv")
-	if err := writePack(f, 16000, pcm, map[string][2]int{"One.": {0, n}, "two": {100, n - 100}}); err != nil {
+	if err := writePack(f, "x", 16000, pcm, map[string][2]int{"One.": {0, n}, "two": {100, n - 100}}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	p, err := openPack(f)
@@ -29,6 +30,21 @@ func TestPack(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.f.Close()
+	// a second recording keeps what it can from the first
+	g := filepath.Join(t.TempDir(), "w.pbv")
+	if err := writePack(g, "x", 16000, pcm[:500], map[string][2]int{"new": {0, 500}}, p, []string{"two"}); err != nil {
+		t.Fatal(err)
+	}
+	q, err := openPack(g)
+	if err != nil || q.Recipe != "x" {
+		t.Fatal(err)
+	}
+	defer q.f.Close()
+	a, _ := p.render([]string{"two"}, 100, false)
+	b, _ := q.render([]string{"two"}, 100, false)
+	if len(q.Clips) != 2 || !slices.Equal(a, b) {
+		t.Error("the kept clip changed")
+	}
 	if p.resolve([]unit{{"One. two", [][]string{{"One."}, {"two"}}}}) == nil || p.resolve([]unit{{"three", [][]string{{"three"}}}}) != nil {
 		t.Error("index is wrong")
 	}

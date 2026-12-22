@@ -1,12 +1,15 @@
 # Every change on main is tested, built and released. Installed copies pick it up by themselves.
-# Voices are only recorded again when a line or a voice recipe changes.
+# Only new or changed lines are recorded. Long recordings are made on the expressive branch, which
+# joins main and releases itself once every check has passed.
 name: Release
 on:
   push:
-    branches: [main]
+    branches: [main, expressive]
+  workflow_dispatch:
 permissions:
   contents: write
-concurrency: release
+  actions: write
+concurrency: release-${{ github.ref }}
 env:
   GH_TOKEN: ${{ github.token }}
 jobs:
@@ -15,6 +18,7 @@ jobs:
     outputs:
       voices: ${{ steps.v.outputs.voices }}
       needed: ${{ steps.v.outputs.needed }}
+      work: ${{ steps.v.outputs.work }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -24,70 +28,84 @@ jobs:
         run: |
           V=$(go run . version)
           echo "voices=$V" >> "$GITHUB_OUTPUT"
-          if gh release view "voices-$V" >/dev/null 2>&1; then N=false; else N=true; fi
-          echo "needed=$N" >> "$GITHUB_OUTPUT"
-  models: # fetched once and shared, so seventeen machines don't all ask at the same moment
-    needs: plan
-    if: needs.plan.outputs.needed == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - run: |
-          mkdir m && cd m
+          mkdir -p m/old
+          if gh release view "voices-$V" >/dev/null 2>&1; then
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+            LAST=$(gh release list --limit 100 --json tagName,createdAt --jq '[.[]|select(.tagName|startswith("voices-"))]|sort_by(.createdAt)|last.tagName // ""')
+            if [ -n "$LAST" ]; then gh release download "$LAST" -p '*.pbv' -D m/old; fi
+          fi
+          W=$(go run . plan m/old)
+          echo "$W"
+          echo "work=$W" >> "$GITHUB_OUTPUT"
+      - if: steps.v.outputs.needed == 'true'
+        run: |
+          cd m
           B=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
           curl -sSfL --retry 5 -o kokoro.onnx $B/kokoro-v1.0.onnx
           curl -sSfL --retry 5 -o voices.bin $B/voices-v1.0.bin
-          mkdir ear && for f in config.json model.bin tokenizer.json vocabulary.txt; do
-            curl -sSfL --retry 8 --retry-delay 10 --retry-all-errors -o ear/$f https://huggingface.co/Systran/faster-whisper-base.en/resolve/main/$f; done
-      - uses: actions/upload-artifact@v4
+          H=https://huggingface.co
+          mkdir ear cb
+          for f in config.json model.bin tokenizer.json vocabulary.txt; do curl -sSfL --retry 8 --retry-delay 10 --retry-all-errors -o ear/$f $H/Systran/faster-whisper-base.en/resolve/main/$f; done
+          for f in ve.safetensors t3_cfg.safetensors s3gen.safetensors tokenizer.json conds.pt; do curl -sSfL --retry 8 --retry-delay 10 --retry-all-errors -o cb/$f $H/ResembleAI/chatterbox/resolve/main/$f; done
+          ls -lR . | head -40
+      - if: steps.v.outputs.needed == 'true'
+        uses: actions/upload-artifact@v4
         with: { name: models, path: m, retention-days: 1, compression-level: 0 }
   record:
-    needs: [plan, models]
-    if: needs.plan.outputs.needed == 'true'
+    needs: plan
+    if: needs.plan.outputs.needed == 'true' && !contains(needs.plan.outputs.work, '[]')
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 350
     strategy:
       fail-fast: false
-      matrix:
-        voice: [Mack, Jess]
-        part: [0, 1, 2, 3, 4, 5, 6, 7]
-        parts: [8]
-        include:
-          - { voice: Kip, part: 0, parts: 1 }
+      matrix: ${{ fromJSON(needs.plan.outputs.work) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with: { go-version: '1.24', cache: false }
       - uses: actions/setup-python@v5
-        with: { python-version: '3.12' }
-      - run: pip install -q kokoro-onnx==0.4.9 faster-whisper scipy num2words
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q --retries 10 torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install -q --retries 10 'numpy<2' cython wheel 'setuptools<81'
+          pip install -q --retries 10 --no-build-isolation pkuseg==0.0.25
+          pip install -q --retries 10 chatterbox-tts kokoro-onnx==0.4.9 scipy soundfile faster-whisper
       - uses: actions/download-artifact@v4
         with: { name: models }
       - run: |
-          go run . script > script.json
+          go run . script old > script.json
           mkdir out
           python voice/make.py script.json ${{ matrix.voice }} out ${{ matrix.part }} ${{ matrix.parts }}
       - uses: actions/upload-artifact@v4
         with:
           name: voice-${{ matrix.voice }}-${{ matrix.part }}
           path: out
-          retention-days: 1
+          retention-days: 3
+          overwrite: true
   voices:
     needs: [plan, record]
+    if: ${{ !cancelled() && needs.plan.outputs.needed == 'true' && (needs.record.result == 'success' || needs.record.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with: { go-version: '1.24', cache: false }
       - uses: actions/download-artifact@v4
+        with: { name: models }
+      - if: needs.record.result == 'success'
+        uses: actions/download-artifact@v4
         with: { path: v, pattern: 'voice-*', merge-multiple: true }
       - run: |
-          for v in Mack Jess Kip; do go run . pack $v v $v.pbv; done
-          rm -r v && mkdir v && mv *.pbv v/ && ls -l v && cd v
+          mkdir -p v done
+          for v in Mack Jess Kip; do go run . pack $v v old done/$v.pbv; done
+          cd done && ls -l
           python3 -c "import glob,hashlib,json;json.dump({f[:-4]:hashlib.sha256(open(f,'rb').read()).hexdigest() for f in glob.glob('*.pbv')},open('voices.json','w'))"
-          gh release create "voices-${{ needs.plan.outputs.voices }}" *.pbv voices.json --latest=false --target "$GITHUB_SHA" --title "Voices ${{ needs.plan.outputs.voices }}" --notes "Mack, Jess and Kip. Blended from Kokoro voices (Apache-2.0). Pitboard downloads these by itself."
+          gh release create "voices-${{ needs.plan.outputs.voices }}" *.pbv voices.json --latest=false --target "$GITHUB_SHA" --title "Voices ${{ needs.plan.outputs.voices }}" --notes "Mack, Jess and Kip. Blended from Kokoro voices (Apache-2.0), Mack and Jess performed with Chatterbox (MIT). Pitboard downloads these by itself."
   windows:
     needs: [plan, voices]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.voices.result != 'failure' && (needs.plan.outputs.needed == 'false' || needs.voices.result == 'success') }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.plan.outputs.needed == 'false' || needs.voices.result == 'success') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -96,9 +114,21 @@ jobs:
       - run: go test -v -run "Fetch|Voices|Wave|Update|Speech|Pack|LMU|EVO|IRacing" .
       - run: ./check.ps1
         shell: pwsh
+  handover: # the long recording is done and checked: join main and release
+    needs: windows
+    if: ${{ !cancelled() && needs.windows.result == 'success' && github.ref == 'refs/heads/expressive' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main, fetch-depth: 0 }
+      - run: |
+          git config user.name Claude && git config user.email noreply@anthropic.com
+          git merge -m "Expressive voices for Mack and Jess" "$GITHUB_SHA"
+          git push origin main
+          gh workflow run release.yml --ref main
   release:
     needs: windows
-    if: ${{ !cancelled() && needs.windows.result == 'success' }}
+    if: ${{ !cancelled() && needs.windows.result == 'success' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

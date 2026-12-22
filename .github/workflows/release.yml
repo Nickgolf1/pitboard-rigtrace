@@ -26,12 +26,27 @@ jobs:
           echo "voices=$V" >> "$GITHUB_OUTPUT"
           if gh release view "voices-$V" >/dev/null 2>&1; then N=false; else N=true; fi
           echo "needed=$N" >> "$GITHUB_OUTPUT"
-  record:
+  models: # fetched once and shared, so seventeen machines don't all ask at the same moment
     needs: plan
+    if: needs.plan.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          mkdir m && cd m
+          B=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
+          curl -sSfL --retry 5 -o kokoro.onnx $B/kokoro-v1.0.onnx
+          curl -sSfL --retry 5 -o voices.bin $B/voices-v1.0.bin
+          mkdir ear && for f in config.json model.bin tokenizer.json vocabulary.txt; do
+            curl -sSfL --retry 8 --retry-delay 10 --retry-all-errors -o ear/$f https://huggingface.co/Systran/faster-whisper-base.en/resolve/main/$f; done
+      - uses: actions/upload-artifact@v4
+        with: { name: models, path: m, retention-days: 1, compression-level: 0 }
+  record:
+    needs: [plan, models]
     if: needs.plan.outputs.needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
+      fail-fast: false
       matrix:
         voice: [Mack, Jess]
         part: [0, 1, 2, 3, 4, 5, 6, 7]
@@ -45,10 +60,9 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
       - run: pip install -q kokoro-onnx==0.4.9 faster-whisper scipy num2words
+      - uses: actions/download-artifact@v4
+        with: { name: models }
       - run: |
-          B=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
-          curl -sSfL --retry 4 -o kokoro.onnx $B/kokoro-v1.0.onnx
-          curl -sSfL --retry 4 -o voices.bin $B/voices-v1.0.bin
           go run . script > script.json
           mkdir out
           python voice/make.py script.json ${{ matrix.voice }} out ${{ matrix.part }} ${{ matrix.parts }}
@@ -65,7 +79,7 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version: '1.24', cache: false }
       - uses: actions/download-artifact@v4
-        with: { path: v, merge-multiple: true }
+        with: { path: v, pattern: 'voice-*', merge-multiple: true }
       - run: |
           for v in Mack Jess Kip; do go run . pack $v v $v.pbv; done
           rm -r v && mkdir v && mv *.pbv v/ && ls -l v && cd v

@@ -37,7 +37,7 @@ def speak(t, speed):
 
 
 from faster_whisper import WhisperModel
-ear = WhisperModel('base.en', device='cpu', compute_type='int8')
+ear = WhisperModel('ear', device='cpu', compute_type='int8')
 from num2words import num2words
 
 

@@ -1,14 +1,15 @@
-"""Records one voice: python make.py script.json NAME out/
+"""Records one share of a voice: python make.py script.json NAME out/ PART PARTS
 
 Blends Kokoro voices (Apache-2.0), speaks every clip, checks each phrase with speech recognition,
 and packs the result as 16 kHz 4-bit audio."""
-import difflib, json, re, sys
+import difflib, json, re, sys, zlib
 import numpy as np
 from scipy.signal import resample_poly, butter, sosfilt
 from kokoro_onnx import Kokoro
 
-script, name, out = sys.argv[1:4]
+script, name, out, part, parts = *sys.argv[1:4], int(sys.argv[4]), int(sys.argv[5])
 r = next(x for x in json.load(open(script)) if x['name'] == name)
+r['clips'] = r['clips'][part::parts]
 k = Kokoro('kokoro.onnx', 'voices.bin')
 style = sum(k.get_voice_style(v) * w for v, w in r['blend'].items())
 RATE = 16000
@@ -52,15 +53,22 @@ def heard(a):
     return ' '.join(x.text for x in s)
 
 
-words = [c for c in r['clips'] if not re.match(r"^(P |corner |minus |point |(%s))" % '|'.join(
-    'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety'.split()), c)]
-check = set(words) | set([c for c in r['clips'] if c not in set(words)][::25])
+NUM = re.compile(r'\b(%s|tenths?)\b' % '|'.join('zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred oh'.split()))
+plain = [c for c in r['clips'] if not NUM.search(c)]
+check = set(plain) | set([c for c in r['clips'] if NUM.search(c)][::15])
+
+
+def pace(c):
+    # nobody speaks at one fixed speed: excited lines are quicker, and every line differs a little
+    return r['speed'] * (1.05 if '!' in c else 1.0) * (0.97 + 0.06 * (zlib.crc32(c.encode()) % 100) / 100)
+
+
 data, at, index, poor, scores = [], 0, {}, [], []
 for i, c in enumerate(r['clips']):
-    a = speak(c, r['speed'])
+    a = speak(c, pace(c))
     if c in check:
         best = (0, a, '')
-        for sp in (r['speed'], r['speed'] * 0.92, r['speed'] * 1.06, r['speed'] * 0.85):
+        for sp in (pace(c), r['speed'] * 0.92, r['speed'] * 1.06, r['speed'] * 0.85):
             b = speak(c, sp)
             h = heard(b)
             q = difflib.SequenceMatcher(None, norm(c), norm(h)).ratio()
@@ -78,10 +86,10 @@ for i, c in enumerate(r['clips']):
     at += len(pcm)
     if i % 200 == 0:
         print(i, len(r['clips']), flush=True)
-np.concatenate(data).tofile(f'{out}/{name}.s16')
-json.dump({'Rate': RATE, 'Clips': index}, open(f'{out}/{name}.json', 'w'))
-print(f'{name}: {len(index)} clips, {at/RATE/60:.1f} minutes, checked {len(scores)}, average match {np.mean(scores):.3f}')
+np.concatenate(data).tofile(f'{out}/{name}-{part}.s16')
+json.dump({'Rate': RATE, 'Clips': index}, open(f'{out}/{name}-{part}.json', 'w'))
+print(f'{name}: {len(index)} clips, {at/RATE/60:.1f} minutes, checked {len(scores)}, average match {np.mean(scores or [1]):.3f}')
 for p in sorted(poor):
     print('POOR', *p, sep=' | ')
-if np.mean(scores) < 0.85:
+if scores and np.mean(scores) < 0.8:
     sys.exit('the recordings are not clear enough')

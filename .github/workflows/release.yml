@@ -33,7 +33,11 @@ jobs:
     timeout-minutes: 90
     strategy:
       matrix:
-        voice: [Mack, Jess, Kip]
+        voice: [Mack, Jess]
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
+        parts: [8]
+        include:
+          - { voice: Kip, part: 0, parts: 1 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -43,27 +47,28 @@ jobs:
       - run: pip install -q kokoro-onnx==0.4.9 faster-whisper scipy num2words
       - run: |
           B=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
-          curl -sSfL -o kokoro.onnx $B/kokoro-v1.0.onnx
-          curl -sSfL -o voices.bin $B/voices-v1.0.bin
+          curl -sSfL --retry 4 -o kokoro.onnx $B/kokoro-v1.0.onnx
+          curl -sSfL --retry 4 -o voices.bin $B/voices-v1.0.bin
           go run . script > script.json
           mkdir out
-          python voice/make.py script.json ${{ matrix.voice }} out
-          go run . pack out/${{ matrix.voice }}.s16 out/${{ matrix.voice }}.json out/${{ matrix.voice }}.pbv
-          ls -l out
+          python voice/make.py script.json ${{ matrix.voice }} out ${{ matrix.part }} ${{ matrix.parts }}
       - uses: actions/upload-artifact@v4
         with:
-          name: voice-${{ matrix.voice }}
-          path: out/*.pbv
+          name: voice-${{ matrix.voice }}-${{ matrix.part }}
+          path: out
           retention-days: 1
   voices:
     needs: [plan, record]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.24', cache: false }
       - uses: actions/download-artifact@v4
         with: { path: v, merge-multiple: true }
       - run: |
-          cd v
+          for v in Mack Jess Kip; do go run . pack $v v $v.pbv; done
+          rm -r v && mkdir v && mv *.pbv v/ && ls -l v && cd v
           python3 -c "import glob,hashlib,json;json.dump({f[:-4]:hashlib.sha256(open(f,'rb').read()).hexdigest() for f in glob.glob('*.pbv')},open('voices.json','w'))"
           gh release create "voices-${{ needs.plan.outputs.voices }}" *.pbv voices.json --latest=false --target "$GITHUB_SHA" --title "Voices ${{ needs.plan.outputs.voices }}" --notes "Mack, Jess and Kip. Blended from Kokoro voices (Apache-2.0). Pitboard downloads these by itself."
   windows:

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -17,26 +18,46 @@ func main() {
 		fmt.Println(voicesVersion())
 	case len(os.Args) > 1 && os.Args[1] == "script":
 		json.NewEncoder(os.Stdout).Encode(recipes())
-	case len(os.Args) > 4 && os.Args[1] == "pack": // pack <raw.s16> <index.json> <out.pbv>
-		raw, err := os.ReadFile(os.Args[2])
-		if err != nil {
+	case len(os.Args) > 4 && os.Args[1] == "pack": // pack <voice> <folder> <out.pbv>
+		var want recipe
+		for _, r := range recipes() {
+			if r.Name == os.Args[2] {
+				want = r
+			}
+		}
+		parts, _ := filepath.Glob(filepath.Join(os.Args[3], os.Args[2]+"-*.json"))
+		var pcm []int16
+		at, rate := map[string][2]int{}, 0
+		for _, p := range parts {
+			raw, err := os.ReadFile(strings.TrimSuffix(p, ".json") + ".s16")
+			if err != nil {
+				panic(err)
+			}
+			var x struct {
+				Rate  int
+				Clips map[string][2]int
+			}
+			b, _ := os.ReadFile(p)
+			if err := json.Unmarshal(b, &x); err != nil {
+				panic(err)
+			}
+			rate = x.Rate
+			for c, e := range x.Clips {
+				at[c] = [2]int{e[0] + len(pcm), e[1]}
+			}
+			for i := 0; i+1 < len(raw); i += 2 {
+				pcm = append(pcm, int16(binary.LittleEndian.Uint16(raw[i:])))
+			}
+		}
+		for _, c := range want.Clips {
+			if _, ok := at[c]; !ok {
+				panic("not recorded: " + c)
+			}
+		}
+		if err := writePack(os.Args[4], rate, pcm, at); err != nil {
 			panic(err)
 		}
-		s := make([]int16, len(raw)/2)
-		for i := range s {
-			s[i] = int16(binary.LittleEndian.Uint16(raw[2*i:]))
-		}
-		var x struct {
-			Rate  int
-			Clips map[string][2]int
-		}
-		b, _ := os.ReadFile(os.Args[3])
-		if err := json.Unmarshal(b, &x); err != nil {
-			panic(err)
-		}
-		if err := writePack(os.Args[4], x.Rate, s, x.Clips); err != nil {
-			panic(err)
-		}
+		fmt.Println(want.Name, len(at), "clips")
 	case len(os.Args) > 4 && os.Args[1] == "wav": // wav <pack> <out.wav> <clip|clip|...>
 		p, err := openPack(os.Args[2])
 		if err != nil {

@@ -36,7 +36,7 @@ func recipes() []recipe {
 // voicesVersion changes whenever a line or a recipe does, which makes a new recording.
 func voicesVersion() string {
 	b, _ := json.Marshal(recipes())
-	h := sha1.Sum(append([]byte("1"), b...))
+	h := sha1.Sum(append([]byte("2"), b...))
 	return hex.EncodeToString(h[:5])
 }
 
@@ -238,7 +238,7 @@ func (p *pack) render(cs []string, volume int, radio bool) ([]int16, error) {
 		case cs[i+1][0] >= 'a' && cs[i+1][0] <= 'z': // a value or the rest of the sentence
 			quiet(0.06)
 		default:
-			quiet(0.16)
+			quiet(0.22)
 		}
 	}
 	quiet(0.06)

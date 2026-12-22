@@ -25,7 +25,7 @@ func TestDeletedLaps(t *testing.T) {
 				case "invalid":
 					del++
 				case "lap":
-					if strings.Contains(m.Text, "won't count") {
+					if strings.Contains(m.Text, "won't count") || strings.Contains(m.Text, "been deleted") {
 						wont++
 					}
 				}

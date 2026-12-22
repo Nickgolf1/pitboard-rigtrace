@@ -17,6 +17,7 @@ type frag struct {
 	Text  string
 	Say   []string
 	Value bool
+	End   bool // last piece of its line, so the next one starts a new sentence
 }
 
 // line is one thing worth saying, in several ways. heat is how much of a moment it is, from 0 (routine)
@@ -49,7 +50,7 @@ func clampI(n, a, b int) int { return max(a, min(b, n)) }
 
 // ---- values ----
 
-func one(text, say string) frag { return frag{text, []string{say + "."}, true} }
+func one(text, say string) frag { return frag{text, []string{say + "."}, true, false} }
 func counted(n, lo, hi int, name string) frag {
 	n = clampI(n, lo, hi)
 	s := name
@@ -104,7 +105,7 @@ func fLap(t float64) frag {
 	n := int(math.Round(t * 10))
 	n = clampI(n, 200, 5999)
 	m, s, d := n/600, n/10%60, n%10
-	return frag{fmt.Sprintf("%d:%02d.%d", m, s, d), []string{minSec(m, s), "point " + ones[d] + "."}, true}
+	return frag{fmt.Sprintf("%d:%02d.%d", m, s, d), []string{minSec(m, s), "point " + ones[d] + "."}, true, false}
 }
 func minSec(m, s int) string {
 	if m == 0 {
@@ -150,7 +151,7 @@ func valueClips() []string {
 // ---- what gets said ----
 
 var lines = map[string]line{
-	"hello":      {0.3, []string{"Radio check.|Loud and clear this end. Let's go to work.", "Radio check.|Got you loud and clear. Have a good one.", "Morning.|Radio's good, car's good. Over to you.", "Okay, radio check.|All good here. Whenever you're ready.", "Hello mate, radio check.|Hear you fine. Let's have a good one."}, []string{"Radio check.|Loud and clear. Let's go and ruin some people's fucking day.", "Radio check.|All good here, you beautiful bastard. Let's get stuck in."}},
+	"hello":      {0.3, []string{"Radio check.|Loud and clear this end. Let's go to work.", "Radio check.|Got you loud and clear. Have a good one.", "Right then.|Radio's good, car's good. Over to you.", "Okay, radio check.|All good here. Whenever you're ready.", "Hello mate, radio check.|Hear you fine. Let's have a good one."}, []string{"Radio check.|Loud and clear. Let's go and ruin some people's fucking day.", "Radio check.|All good here, you beautiful bastard. Let's get stuck in."}},
 	"green":      {0.6, []string{"Green green green!", "Lights out! Go go go!", "Go go go! Green, green!", "Green green green!|Eyes up, pick your gaps!"}, []string{"Green green green!|Go on, fucking send it!", "Lights out! Go go go!|Elbows out, no fucking mercy!", "Go go go!|Get in amongst the bastards!"}},
 	"red":        {0.4, []string{"Red flag, red flag. Back off, slow down.", "Red flag. Red flag. Ease off, bring it round slowly."}, []string{"Red flag, red flag. Back off.|Some dickhead's binned it."}},
 	"fcy":        {0.4, []string{"Full course yellow. Hold position, no overtaking.", "Full course yellow, full course yellow. Slow down and hold station."}, []string{"Full course yellow. Hold position, no overtaking.|Someone's made a right fucking mess of it."}},
@@ -188,6 +189,7 @@ var lines = map[string]line{
 	"uppit":      {0.1, []string{"{0}|Car ahead's in the pits.", "He's boxed.|{0}|for now.", "{0}|That's him stopping, clear road for you."}, []string{}},
 	"down":       {0.2, []string{"{0}|now.", "That's|{0}|Stay with it.", "We're|{0}|Keep your head."}, []string{}},
 	"downbattle": {0.75, []string{"He's got you.|{0}|Stay right with him, you'll get a run.", "Good fight. He's through.|{0}|Tuck in, use the tow.", "Lost that one.|{0}|He'll make a mistake, be there for it.", "{0}|Don't let him go. You're quick enough.", "Okay, he's by.|{0}|Regroup, get the exit right."}, []string{"He's got you, the bastard.|{0}|Stay right with him.", "{0}|Fuck it. Tuck in, we'll have that back.", "Cheeky fucker.|{0}|Get the exit right and return the favour.", "Shit. He's through.|{0}|Go and ruin his day."}},
+	"downpit":    {0.1, []string{"You're out in|{0}", "{0}|after the stop. Now chase them down."}, []string{}},
 	"downoff":    {0.7, []string{"{0}|It's okay, it happens. Reset, get the tyres clean.", "Shake it off.|{0}|Plenty of race left.", "{0}|Forget it. Next corner, that's all that matters."}, []string{"{0}|Well, that was shit. Shake it off, go again.", "Bollocks.|{0}|Never mind. Reset, go again."}},
 	"pressure":   {0.4, []string{"Car behind,|{0}|Defend if you need to.", "Car behind is close.|{0}|Good exits, that's all you need.", "He's looking for a way by.|{0}|Be smart.", "Company behind.|{0}|Don't leave the door open.", "Mirrors.|{0}|Nice wide car."}, []string{"Car behind,|{0}|He's right up your arse. Good exits.", "Company behind.|{0}|Make that car fucking wide."}},
 	"pitA":       {0.2, []string{"Car ahead is boxing. Clear track, push now.", "He's pitting, car ahead. This is your chance, big laps now.", "Car ahead's in. Free air, make it count."}, []string{"Car ahead is boxing.|Clear track. Fucking push."}},
@@ -366,9 +368,10 @@ func (s *Script) fill(v string, args ...frag) []frag {
 		if p[0] == '{' {
 			o = append(o, args[p[1]-'0'])
 		} else {
-			o = append(o, frag{p, []string{p}, false})
+			o = append(o, frag{p, []string{p}, false, false})
 		}
 	}
+	o[len(o)-1].End = true
 	return o
 }
 
@@ -392,7 +395,7 @@ func show(fs []frag) string {
 		if start = strings.IndexByte(".!?", end) >= 0; start || end == ',' {
 			continue
 		}
-		last := i == len(fs)-1
+		last := i == len(fs)-1 || f.End
 		if last || (f.Value && !fs[i+1].Value && fs[i+1].Text[0] >= 'A' && fs[i+1].Text[0] <= 'Z') {
 			b.WriteByte('.')
 			start = true
@@ -417,7 +420,9 @@ func units(fs []frag) []unit {
 		t := strings.Join(f.Say, " ")
 		ps = append(ps, f.Say)
 		end := i == len(fs)-1
-		if f.Value && !end && !fs[i+1].Value && fs[i+1].Text[0] >= 'a' && fs[i+1].Text[0] <= 'z' {
+		if f.End {
+			end = true
+		} else if f.Value && !end && !fs[i+1].Value && fs[i+1].Text[0] >= 'a' && fs[i+1].Text[0] <= 'z' {
 			t = strings.TrimSuffix(t, ".") // the sentence carries on after the number
 		} else if strings.IndexByte(".!?", t[len(t)-1]) >= 0 {
 			end = true
@@ -461,7 +466,7 @@ func resolve(us []unit, has func(string) bool) []string {
 // slotKinds says what goes in the gaps of each line, so whole sentences can be recorded ahead of time.
 var slotKinds = map[string]string{
 	"podium": "pos", "finish": "pos", "inc": "num", "inclimit": "num num", "puncture": "wheel", "damagesecs": "secs", "wear": "pct wheel", "wearlow": "pct wheel",
-	"warmer": "deg", "cooler": "deg", "fast": "near", "up": "pos", "upstart": "pos", "upbattle": "pos", "upgift": "pos", "uppit": "pos", "down": "pos", "downbattle": "pos", "downoff": "pos", "bestbig": "lap", "pressure": "tenth", "fuelshort": "amount laps", "fuellow": "laps", "need": "amount",
+	"warmer": "deg", "cooler": "deg", "fast": "near", "up": "pos", "upstart": "pos", "upbattle": "pos", "upgift": "pos", "uppit": "pos", "down": "pos", "downbattle": "pos", "downoff": "pos", "downpit": "pos", "bestbig": "lap", "pressure": "tenth", "fuelshort": "amount laps", "fuellow": "laps", "need": "amount",
 	"mins": "mins", "togo": "laps", "best": "lap", "lap": "lap", "goodlap": "lap", "offlap": "lap near", "notclean": "lap", "gapA": "gap", "gapAup": "gap tenth", "gapAcatch": "gap laps",
 	"gapAdown": "gap tenth", "gapB": "gap", "gapBup": "gap tenth", "gapBdown": "gap", "early": "corner tenth metres", "late": "corner tenth", "slowmid": "corner tenth kph",
 	"power": "corner tenth metres", "spread": "corner tenth", "fuel": "litres laps", "energy": "laps", "fuelonly": "litres", "short": "amount", "stop": "laps amount", "stay": "laps",
@@ -534,7 +539,7 @@ func sentences(table map[string]line) []string {
 				}
 				all, size, lapOnly := [][]frag{nil}, 1, false
 				for _, p := range sent {
-					d := []frag{{p, []string{p}, false}}
+					d := []frag{{p, []string{p}, false, false}}
 					if p[0] == '{' {
 						d = domain(kinds[p[1]-'0'])
 						lapOnly = len(sent) == 1 && kinds[p[1]-'0'] == "lap"

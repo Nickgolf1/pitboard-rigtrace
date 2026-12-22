@@ -76,7 +76,7 @@ type Engineer struct {
 	flatSince       float64
 	gapSaid         [2]float64 // last gap told: ahead, behind
 	tipSaid         map[int]int
-	battleAt        float64
+	battleAt, pitAt float64
 	gain            float64    // how much the last best lap was better by
 	tyreT, tyreW    [4]float64 // last ones read out
 }
@@ -93,6 +93,7 @@ func (e *Engineer) reset() {
 	e.lap, e.posSaid, e.posNow, e.idA, e.idB = -1, 0, 0, -99, -99
 	e.gapA, e.gapB, e.lapGapA, e.lapGapB, e.trendA, e.trendB, e.dmg, e.wearSaid = 0, 0, 0, 0, 0, 0, 0, 100
 	e.gapSaid, e.tipSaid = [2]float64{}, map[int]int{}
+	e.pitAt = 0
 	e.sp, e.have, e.lapPit, e.startTrackT, e.pendLap = Spotter{}, false, false, 0, false
 }
 
@@ -270,7 +271,7 @@ func (e *Engineer) laps(f *Frame, now float64, clean bool) {
 		e.lap, e.lapAt, e.lapFuel, e.lapEnergy, e.lapPit = f.Lap, now, f.Fuel, f.Energy, true // joined mid-lap: don't measure this one
 	}
 	if f.InPit {
-		e.lapPit = true
+		e.lapPit, e.pitAt = true, now
 	}
 	if clean {
 		e.pendClean = true
@@ -890,6 +891,9 @@ func (e *Engineer) placeKind(f *Frame, now float64, was, is int) string {
 			return "up"
 		}
 		return "down"
+	}
+	if !up && e.pitAt > 0 && now-e.pitAt < 90 {
+		return "downpit"
 	}
 	if me != nil && !up {
 		if t := e.cars[me.ID]; t != nil && t.offAt > 0 && now-t.offAt < 25 {

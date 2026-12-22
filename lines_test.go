@@ -46,8 +46,8 @@ func TestEveryLineIsRecorded(t *testing.T) {
 
 func TestWords(t *testing.T) {
 	for a, b := range map[string]string{fLap(92.44).Text: "1:32.4", strings.Join(fLap(64.2).Say, "|"): "one oh four|point two.", fGap(1.37).Say[0]: "one point four.", fGap(-0.32).Text: "three tenths",
-		show([]frag{{"out around", nil, false}, fPos(9)}): "Out around P9.",
-		show([]frag{fPos(5), {"Nice move.", nil, false}}): "P5. Nice move.", fDeg(105).Say[0]: "one hundred and five degrees."} {
+		show([]frag{{"out around", nil, false, false}, fPos(9)}): "Out around P9.",
+		show([]frag{fPos(5), {"Nice move.", nil, false, false}}): "P5. Nice move.", fDeg(105).Say[0]: "one hundred and five degrees."} {
 		if a != b {
 			t.Errorf("%q, want %q", a, b)
 		}

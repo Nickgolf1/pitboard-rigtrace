@@ -75,3 +75,20 @@ func TestStrip(t *testing.T) {
 		os.WriteFile(p, b, 0o644)
 	}
 }
+
+func TestOnScreen(t *testing.T) {
+	scr := rect{0, 0, 1920, 1080}
+	for in, want := range map[rect]rect{
+		{100, 100, 580, 162}:     {100, 100, 580, 162},
+		{2500, 300, 2980, 362}:   {1440, 300, 1920, 362}, // its monitor is gone
+		{-700, 1070, -220, 1132}: {0, 1018, 480, 1080},
+	} {
+		if got := onScreen(in, scr); got != want {
+			t.Errorf("%+v -> %+v, want %+v", in, got, want)
+		}
+	}
+	c := Config{Dock: "sideways"}
+	if c.tidy(); c.Dock != "under" {
+		t.Error(c.Dock)
+	}
+}

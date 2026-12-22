@@ -23,3 +23,15 @@ func place(rig, screen rect, above bool) (r rect, scale float64) {
 	}
 	return r, scale
 }
+
+// onScreen nudges a window back so all of it is on the given screen, for when a monitor has been unplugged.
+func onScreen(r, screen rect) rect {
+	fit := func(a, b, lo, hi int32) (int32, int32) {
+		size := b - a
+		a = max(lo, min(a, hi-size))
+		return a, a + size
+	}
+	r.L, r.R = fit(r.L, r.R, screen.L, screen.R)
+	r.T, r.B = fit(r.T, r.B, screen.T, screen.B)
+	return r
+}

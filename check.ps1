@@ -60,6 +60,27 @@ Check 'can be replaced while running' (Test-Path "$dir\Pitboard for Rig Trace.ex
 Check 'still running' (-not $p.HasExited)
 [void][W]::PostMessage($rig, 0x10, 0, 0); Start-Sleep 6; $p.Refresh()
 Check 'closes when Rig Trace closes' ($p.HasExited)
+
+# Second start: the stand-in always opens at 200,150, so being back at 100,60 is Pitboard remembering.
+$cfg = "$env:APPDATA\Pitboard for Rig Trace\settings.json"
+$exe = "$dir\Pitboard for Rig Trace.exe"; Rename-Item "$exe.old" 'Pitboard for Rig Trace.exe'
+function Again { $script:p = Start-Process $exe -ArgumentList '-demo' -PassThru; Start-Sleep 5
+  $script:rig = [W]::FindWindow('RigTraceOnlyWindow', [NullString]::Value); $script:me = [W]::FindWindow('PitboardForRigTrace', [NullString]::Value) }
+function Stop-Both { [void][W]::PostMessage($rig, 0x10, 0, 0); Start-Sleep 6 }
+Again; $a = Rect $rig; $b = Rect $me
+"rig $($a.L),$($a.T)  strip $($b.L),$($b.T)"
+Check 'puts Rig Trace back where it was' ($a.L -eq 100 -and $a.T -eq 60)
+Check 'strip is locked underneath it' ($b.L -eq 100 -and $b.T -eq $a.B + 8)
+Stop-Both
+$j = Get-Content $cfg -Raw | ConvertFrom-Json; $j.dock = 'free'; $j.x = 300; $j.y = 500; $j | ConvertTo-Json | Set-Content $cfg -Encoding ascii
+Again; $b = Rect $me
+Check 'unlocked strip opens where it was dragged' ($b.L -eq 300 -and $b.T -eq 500)
+[void][W]::SetWindowPos($rig, 0, 40, 30, 0, 0, 0x15); Start-Sleep 3; $b = Rect $me
+Check 'unlocked strip stays put when Rig Trace moves' ($b.L -eq 300 -and $b.T -eq 500)
+Stop-Both
+Again; $a = Rect $rig
+Check 'remembers the new place too' ($a.L -eq 40 -and $a.T -eq 30)
+Stop-Both
 $v = Get-ChildItem "$env:APPDATA\Pitboard for Rig Trace\voices\*.pbv"
 $v | ForEach-Object { "voice $($_.Name) $([math]::Round($_.Length/1MB,1)) MB" }
 Check 'downloads its own voices' ($v.Count -ge 2)

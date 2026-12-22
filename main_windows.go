@@ -96,6 +96,12 @@ type ui struct {
 	rigGone    time.Time
 	lastRig    rect
 	drag       bool
+	free       bool      // not locked to Rig Trace
+	placing    time.Time // until then the strip stays visible so it can be dragged
+	rigNew     bool      // just attached: put Rig Trace back where it was
+	rigShown   bool
+	rigStill   time.Time // when Rig Trace last moved
+	rigWas     rect
 	lastBusy   time.Time
 	dragAt     point
 	dragFrom   rect
@@ -276,7 +282,7 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		}
 		return 0
 	case wmLDown:
-		if u.rig == 0 { // attached strips move with Rig Trace; on its own it can be dragged
+		if u.free { // a locked strip moves with Rig Trace instead
 			call(u32, "GetCursorPos", uintptr(unsafe.Pointer(&u.dragAt)))
 			u.drag, u.dragFrom = true, u.pos
 			call(u32, "SetCapture", h)
@@ -360,7 +366,7 @@ func (x *ui) follow() {
 	if x.rig == 0 && x.tick%10 == 1 {
 		h, other := findRig()
 		if x.rig = h; h != 0 {
-			x.rigSeen = true
+			x.rigSeen, x.rigNew, x.rigShown = true, true, false
 		} else if other && !x.rigSeen && x.tick > 200 && !x.toldFull {
 			x.toldFull = true
 			a.mu.Lock()
@@ -379,16 +385,26 @@ func (x *ui) follow() {
 	if c.HideIdle && time.Since(x.lastBusy) > 3*time.Second {
 		want = false
 	}
+	x.free = x.rig == 0 || c.Dock == "free"
 	if x.rig != 0 {
 		var r rect
 		call(u32, "GetWindowRect", x.rig, uintptr(unsafe.Pointer(&r)))
 		visible := call(u32, "IsWindowVisible", x.rig) != 0
+		r = x.rememberRig(r, visible, c)
 		if r.w() > 50 && r.h() > 30 && r.L > -30000 {
 			x.lastRig = r
 		}
 		if x.lastRig.w() > 0 {
-			p, s := place(x.lastRig, x.screenFor(x.lastRig), c.Above)
-			x.move(p, s)
+			p, s := place(x.lastRig, x.screenFor(x.lastRig), c.Dock == "above")
+			if x.free { // same size, but where it was dragged to
+				if c.X != 0 || c.Y != 0 {
+					p = rect{int32(c.X), int32(c.Y), int32(c.X + p.w()), int32(c.Y + p.h())}
+					p = onScreen(p, x.screenFor(p))
+				}
+			}
+			if !x.drag {
+				x.move(p, s)
+			}
 		}
 		var key, fl uint32
 		if call(u32, "GetLayeredWindowAttributes", x.rig, uintptr(unsafe.Pointer(&key)), uintptr(unsafe.Pointer(&alpha)), uintptr(unsafe.Pointer(&fl))) == 0 || fl&2 == 0 || alpha < 40 {
@@ -402,7 +418,13 @@ func (x *ui) follow() {
 			sw, sh := int32(call(u32, "GetSystemMetrics", 0)), int32(call(u32, "GetSystemMetrics", 1))
 			l, t = sw/2-240, sh*3/4
 		}
-		x.move(rect{l, t, l + 480, t + stripH}, 1)
+		p := rect{l, t, l + 480, t + stripH}
+		x.move(onScreen(p, x.screenFor(p)), 1)
+	}
+	if x.drag || time.Now().Before(x.placing) { // being put in place
+		want, through = !c.HideStrip, false
+	} else if x.free && !driving {
+		through = false
 	}
 	if alpha != x.alpha {
 		x.alpha = alpha
@@ -437,6 +459,30 @@ func (x *ui) follow() {
 		x.ops = ops
 		call(u32, "InvalidateRect", x.hwnd, 0, 0)
 	}
+}
+
+// rememberRig puts Rig Trace back where it was last time, then keeps note of where it's moved to.
+func (x *ui) rememberRig(r rect, visible bool, c Config) rect {
+	if x.rigNew || (visible && !x.rigShown) { // on attaching, and again when it first appears, as it may place itself then
+		x.rigNew, x.rigShown = false, visible
+		if c.RigSaved {
+			to := rect{int32(c.RigX), int32(c.RigY), int32(c.RigX + r.w()), int32(c.RigY + r.h())}
+			to = onScreen(to, x.screenFor(to))
+			if to != r {
+				call(u32, "SetWindowPos", x.rig, 0, uintptr(to.L), uintptr(to.T), 0, 0, 0x1|0x4|0x10)
+				r = to
+			}
+		}
+		x.rigWas, x.rigStill = r, time.Now()
+		return r
+	}
+	if r != x.rigWas {
+		x.rigWas, x.rigStill = r, time.Now()
+	}
+	if visible && r.L > -30000 && time.Since(x.rigStill) > time.Second && (!c.RigSaved || c.RigX != int(r.L) || c.RigY != int(r.T)) {
+		x.a.change(func(c *Config) { c.RigX, c.RigY, c.RigSaved = int(r.L), int(r.T), true })
+	}
+	return r
 }
 
 func rgb(c uint32) uintptr { return uintptr(c>>16&255 | c&0xFF00 | c&255<<16) }
@@ -652,7 +698,20 @@ func (x *ui) menu() {
 	})
 	flip(mi, "No button, say \"engineer\" first", c.Talk == "", func(c *Config) { c.Talk = "" })
 	b.line(root)
-	flip(root, "Sit above Rig Trace", c.Above, func(c *Config) { c.Above = !c.Above })
+	ps := b.sub(root, "Strip position")
+	flip(ps, "Locked under Rig Trace", c.Dock == "under", func(c *Config) { c.Dock = "under" })
+	flip(ps, "Locked above Rig Trace", c.Dock == "above", func(c *Config) { c.Dock = "above" })
+	b.item(ps, "Unlocked, drag it anywhere", c.Dock == "free", func() {
+		a.change(func(c *Config) {
+			if c.Dock != "free" { // start from where it is now
+				c.Dock, c.X, c.Y = "free", int(x.pos.L), int(x.pos.T)
+			}
+		})
+		x.placing = time.Now().Add(20 * time.Second)
+		a.mu.Lock()
+		a.say("Drag me where you want me", 20)
+		a.mu.Unlock()
+	})
 	flip(root, "Hide strip, voices only    Ctrl+Alt+H", c.HideStrip, func(c *Config) { c.HideStrip = !c.HideStrip })
 	flip(root, "Hide strip when not driving", c.HideIdle, func(c *Config) { c.HideIdle = !c.HideIdle })
 	b.item(root, "Demo race", demoOn, a.toggleDemo)

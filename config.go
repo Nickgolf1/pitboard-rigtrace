@@ -33,19 +33,25 @@ type Config struct {
 	HideStrip      bool    `json:"hideStrip"`
 	HideIdle       bool    `json:"hideIdle"` // hide when not in the car
 	AutoUpdate     bool    `json:"autoUpdate"`
-	Above          bool    `json:"above"` // sit above Rig Trace instead of below
-	X              int     `json:"x"`     // only used when Rig Trace isn't running
+	Dock           string  `json:"dock"` // under or above: locked to Rig Trace. free: stays where it was dragged
+	RigX           int     `json:"rigX"` // where Rig Trace was last
+	RigY           int     `json:"rigY"`
+	RigSaved       bool    `json:"rigSaved"`
+	X              int     `json:"x"` // where the strip was dragged to
 	Y              int     `json:"y"`
 	Talk           string  `json:"talk"` // push to talk: "key:112" or "joy:0:5", empty = say "engineer" first
 }
 
 func defaults() Config {
-	return Config{AutoUpdate: true, HideIdle: true, EngineerVoice: "Mack", SpotterVoice: "Kip", Swear: 0, RadioSound: true, Spotter: true, Engineer: true, Coach: true, LapTimes: true, QuietInCorners: true, GapEvery: 1, ReportEvery: 4, PitLoss: 35, BrakeLead: 0.6, Rate: 0, Volume: 100}
+	return Config{AutoUpdate: true, Dock: "under", HideIdle: true, EngineerVoice: "Mack", SpotterVoice: "Kip", Swear: 0, RadioSound: true, Spotter: true, Engineer: true, Coach: true, LapTimes: true, QuietInCorners: true, GapEvery: 1, ReportEvery: 4, PitLoss: 35, BrakeLead: 0.6, Rate: 0, Volume: 100}
 }
 
 func (c *Config) tidy() {
 	lim := func(p *int, a, b int) { *p = max(a, min(b, *p)) }
 	lim(&c.Swear, 0, 2)
+	if c.Dock != "above" && c.Dock != "free" {
+		c.Dock = "under"
+	}
 	lim(&c.Rate, -5, 7)
 	lim(&c.Volume, 0, 100)
 	lim(&c.GapEvery, 0, 20)

@@ -18,6 +18,12 @@ type carTrack struct {
 	seen   float64
 	inPit  bool
 	pitAt  float64
+	near   float64 // seconds spent fighting us recently
+	nearAt float64
+	side   float64 // when it was last alongside
+	slow   float64 // seconds well off the pace, in one go
+	offAt  float64 // when it last went off or crawled
+	pos    int     // class position when we last spoke about places
 }
 
 type Engineer struct {
@@ -70,6 +76,8 @@ type Engineer struct {
 	flatSince       float64
 	gapSaid         [2]float64 // last gap told: ahead, behind
 	tipSaid         map[int]int
+	battleAt        float64
+	gain            float64    // how much the last best lap was better by
 	tyreT, tyreW    [4]float64 // last ones read out
 }
 
@@ -129,6 +137,7 @@ func (e *Engineer) room(f *Frame, now float64) (sec, most float64) {
 }
 
 func (e *Engineer) tick(f *Frame, now float64) {
+	e.script.now = now
 	c := e.cfg()
 	if f.SessionKey != e.key {
 		e.key = f.SessionKey
@@ -159,6 +168,7 @@ func (e *Engineer) tick(f *Frame, now float64) {
 		e.sp = Spotter{}
 	}
 	e.timing(f, now)
+	e.battles(f, now)
 	if f.Driving {
 		done := e.coach.tick(f, now)
 		e.laps(f, now, done)
@@ -328,6 +338,10 @@ func (e *Engineer) lapDone(f *Frame, now float64) {
 		t = co.Last.Time
 		if co.Ref == nil || co.Last.Time < co.Ref.Time {
 			pb = co.Ref != nil
+			e.gain = 0
+			if pb {
+				e.gain = co.Ref.Time - co.Last.Time
+			}
 			co.analyse() // compare with the old best before replacing it
 			old := co.Corners
 			co.Prev = co.Ref
@@ -383,7 +397,7 @@ func (e *Engineer) lapDone(f *Frame, now float64) {
 	case !e.pendClean || e.coach.Ref == nil:
 		e.call(now, pNormal, "lap", 40, "lap", fLap(t))
 	case pb:
-		e.call(now, pNormal, "lap", 40, "best", fLap(t))
+		e.call(now, pNormal, "lap", 40, e.bestID(), fLap(t))
 	default:
 		m := e.line("lap", fLap(t))
 		if x := t - e.coach.Ref.Time; x < 0.25 {
@@ -398,12 +412,20 @@ func (e *Engineer) lapDone(f *Frame, now float64) {
 	}
 }
 
+// bestID saves the big reaction for a big improvement.
+func (e *Engineer) bestID() string {
+	if e.gain >= 0.4 && len(e.times) > 3 {
+		return "bestbig"
+	}
+	return "best"
+}
+
 // raceLap is the one radio call a lap: only what changed, most useful first.
 func (e *Engineer) raceLap(f *Frame, now, t float64, pb bool) {
 	c := e.cfg()
 	var m []frag
 	if pb {
-		m = e.line("best", fLap(t))
+		m = e.line(e.bestID(), fLap(t))
 	} else if c.LapTimes && t > 15 && !e.lapWasPit {
 		if e.pendClean && e.coach.Ref != nil && t-e.coach.Ref.Time < 0.25 && f.Lap%3 == 0 {
 			m = e.line("goodlap", fLap(t))
@@ -795,6 +817,121 @@ func (e *Engineer) traffic(f *Frame, now float64) {
 	}
 }
 
+// battles keeps track of who we're really racing, and who has gone off or slowed down, so a place
+// gained by a proper move isn't treated like one handed over.
+func (e *Engineer) battles(f *Frame, now float64) {
+	me := f.player()
+	dt := min(0.1, now-e.battleAt)
+	e.battleAt = now
+	if me == nil || !f.Race || dt <= 0 {
+		return
+	}
+	ref := func(p float64) float64 { // how fast a car should be going here
+		if c := e.coach; c != nil && c.Ref != nil && p >= 0 {
+			return float64(c.Ref.V[min(c.n, int(p*float64(c.n)))])
+		}
+		return 0
+	}
+	for i := range f.Cars {
+		o := &f.Cars[i]
+		t := e.cars[o.ID]
+		if t == nil {
+			continue
+		}
+		want := ref(o.Pct)
+		if o.ClassPace > 0 && me.ClassPace > 0 && o.ClassPace != me.ClassPace {
+			want *= 0.9
+		}
+		off := want > 0 && o.Speed >= 0 && o.Speed < want*0.6
+		if want == 0 { // no lap to compare with yet
+			off = o.Speed >= 0 && o.Speed < 12
+		}
+		if off && !o.InPit && f.Green && (f.Lap > 0 || now-e.started > 25) {
+			if t.slow += dt; t.slow > 0.8 {
+				t.offAt = now
+			}
+		} else {
+			t.slow = 0
+		}
+		if o.Player || o.Pct < 0 {
+			continue
+		}
+		d := (o.Pct - me.Pct)
+		d = math.Abs(d-math.Round(d)) * f.TrackLen
+		if d < max(12, 1.1*f.Speed) && !o.InPit {
+			t.near, t.nearAt = min(60, t.near+dt), now
+		} else if now-t.nearAt > 20 {
+			t.near = max(0, t.near-dt)
+		}
+		if d < 7 {
+			t.side = now
+		}
+	}
+}
+
+// rememberPlaces notes everyone's place, to see later who we passed or who passed us.
+func (e *Engineer) rememberPlaces(f *Frame) {
+	for i := range f.Cars {
+		if t := e.cars[f.Cars[i].ID]; t != nil {
+			t.pos = f.Cars[i].ClassPos
+		}
+	}
+}
+
+// placeKind works out how places changed hands: a real fight, a mistake, a pit stop, or just the running order.
+func (e *Engineer) placeKind(f *Frame, now float64, was, is int) string {
+	up := is < was
+	me := f.player()
+	if f.Lap == 0 && now-e.started < 90 {
+		if up && was-is >= 2 {
+			return "upstart"
+		}
+		if up {
+			return "up"
+		}
+		return "down"
+	}
+	if me != nil && !up {
+		if t := e.cars[me.ID]; t != nil && t.offAt > 0 && now-t.offAt < 25 {
+			return "downoff"
+		}
+	}
+	fight, gift, pit := false, false, false
+	if me != nil {
+		for i := range f.Cars {
+			o := &f.Cars[i]
+			t := e.cars[o.ID]
+			if o.Player || t == nil || o.Class != me.Class || t.pos < 1 || o.ClassPos < 1 {
+				continue
+			}
+			if !(up && t.pos < was && o.ClassPos > is) && !(!up && t.pos > was && o.ClassPos < is) {
+				continue
+			}
+			switch {
+			case o.InPit || t.inPit:
+				pit = true
+			case t.offAt > 0 && now-t.offAt < 25:
+				gift = true
+			case t.near > 8 && now-t.side < 25:
+				fight = true
+			}
+		}
+	}
+	switch {
+	case fight && up:
+		return "upbattle"
+	case fight:
+		return "downbattle"
+	case up && gift:
+		return "upgift"
+	case up && pit:
+		return "uppit"
+	case up:
+		return "up"
+	}
+	return "down"
+}
+
 func (e *Engineer) race(f *Frame, now float64) {
 	pos := f.ClassPos
 	if pos < 1 {
@@ -805,17 +942,15 @@ func (e *Engineer) race(f *Frame, now float64) {
 	}
 	if e.posSaid == 0 {
 		e.posSaid, e.posNow = pos, pos
+		e.rememberPlaces(f)
 	}
 	if pos != e.posNow {
 		e.posNow, e.posAt = pos, now
 	}
 	if e.posNow != e.posSaid && now-e.posAt > 3 && !e.quiet && !f.InPit {
-		id := "down"
-		if e.posNow < e.posSaid {
-			id = "up"
-		}
-		e.call(now, pNormal, "pos", 20, id, fPos(e.posNow))
+		e.call(now, pNormal, "pos", 20, e.placeKind(f, now, e.posSaid, e.posNow), fPos(e.posNow))
 		e.posSaid = e.posNow
+		e.rememberPlaces(f)
 	}
 	if e.quiet || f.Lap < 1 || f.InPit {
 		return

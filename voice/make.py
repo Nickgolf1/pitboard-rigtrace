@@ -108,7 +108,7 @@ def plain(c):
     return finish(*k.create(pee(c), voice=style, speed=speed, lang=r['lang']))
 
 
-FIRED = re.compile(r"!|fuck|shit|bastard|bollocks|prick|twat|arse|dickhead|muppet|brilliant|podium|best|nice move|well done|good job|last lap|mega", re.I)
+FIRED = re.compile(r"!|fuck|shit|bastard|bollocks|prick|twat|arse|dickhead|muppet|sod\b|brilliant|superb|podium|mega|lovely getaway|great move|got him|really good", re.I)
 cb = None
 if r['engine'] == 'chatterbox' and r['clips']:
     import soundfile as sf, torch

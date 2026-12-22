@@ -24,7 +24,7 @@ type Config struct {
 	BrakeLead      float64 `json:"brakeLead"`
 	EngineerVoice  string  `json:"engVoice"` // one of ours, or the name of a Windows voice
 	SpotterVoice   string  `json:"spotVoice"`
-	Swear          int     `json:"swear"` // 0 off, 1 some, 2 lots
+	Swear          int     `json:"swearing"` // 0 off, 1 some, 2 lots
 	RadioSound     bool    `json:"radioSound"`
 	Rate           int     `json:"rate"`
 	Volume         int     `json:"volume"`
@@ -39,7 +39,7 @@ type Config struct {
 }
 
 func defaults() Config {
-	return Config{AutoUpdate: true, HideIdle: true, EngineerVoice: "Mack", SpotterVoice: "Kip", Swear: 1, RadioSound: true, Spotter: true, Engineer: true, Coach: true, LapTimes: true, QuietInCorners: true, GapEvery: 1, ReportEvery: 4, PitLoss: 35, BrakeLead: 0.6, Rate: 0, Volume: 100}
+	return Config{AutoUpdate: true, HideIdle: true, EngineerVoice: "Mack", SpotterVoice: "Kip", Swear: 0, RadioSound: true, Spotter: true, Engineer: true, Coach: true, LapTimes: true, QuietInCorners: true, GapEvery: 1, ReportEvery: 4, PitLoss: 35, BrakeLead: 0.6, Rate: 0, Volume: 100}
 }
 
 func (c *Config) tidy() {

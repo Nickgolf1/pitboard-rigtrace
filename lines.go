@@ -151,8 +151,8 @@ func valueClips() []string {
 // ---- what gets said ----
 
 var lines = map[string]line{
-	"hello":      {0.3, []string{"Radio check.|Loud and clear this end. Let's go to work.", "Radio check.|Got you loud and clear. Have a good one.", "Right then.|Radio's good, car's good. Over to you.", "Okay, radio check.|All good here. Whenever you're ready.", "Hello mate, radio check.|Hear you fine. Let's have a good one."}, []string{"Radio check.|Loud and clear. Let's go and ruin some people's fucking day.", "Radio check.|All good here, you beautiful bastard. Let's get stuck in."}},
-	"green":      {0.6, []string{"Green green green!", "Lights out! Go go go!", "Go go go! Green, green!", "Green green green!|Eyes up, pick your gaps!"}, []string{"Green green green!|Go on, fucking send it!", "Lights out! Go go go!|Elbows out, no fucking mercy!", "Go go go!|Get in amongst the bastards!"}},
+	"hello":      {0.3, []string{"Radio check.|Loud and clear this end. Let's go to work.", "Radio check.|Got you loud and clear. Have a good one.", "Right then.|Radio's good, car's good. Over to you.", "Okay, radio check.|All good here. Whenever you're ready.", "Hello mate, radio check.|Hear you fine. Let's have a good one."}, []string{"Radio check.|Loud and clear. Let's go and ruin some people's fucking day."}},
+	"green":      {0.6, []string{"Green green green!", "Lights out! Go go go!", "Go go go! Green, green!", "Green green green!|Eyes up, pick your gaps!"}, []string{"Green green green!|Go on, fucking send it!", "Lights out! Go go go!|Elbows out, no fucking mercy!"}},
 	"red":        {0.4, []string{"Red flag, red flag. Back off, slow down.", "Red flag. Red flag. Ease off, bring it round slowly."}, []string{"Red flag, red flag. Back off.|Some dickhead's binned it."}},
 	"fcy":        {0.4, []string{"Full course yellow. Hold position, no overtaking.", "Full course yellow, full course yellow. Slow down and hold station."}, []string{"Full course yellow. Hold position, no overtaking.|Someone's made a right fucking mess of it."}},
 	"fcyend":     {0.6, []string{"Green green green! Go go go!", "We're back to green! Go go go!"}, []string{"Green green green!|Wake up, let's fucking go!"}},
@@ -162,15 +162,15 @@ var lines = map[string]line{
 	"black":      {0.8, []string{"Black flag. We've got a penalty to serve."}, []string{"Black flag. Penalty to serve.|Yeah, I know. It's bollocks."}},
 	"repair":     {0.7, []string{"Meatball flag. We have to box for repairs."}, []string{"Meatball flag. We have to box for repairs.|Car's fucked, bring it in."}},
 	"pen":        {0.8, []string{"We've got a penalty. Head down, we'll serve it and go again.", "Penalty for us. Don't let it get to you, plenty we can still do.", "They've given us a penalty. Serve it clean and we move on."}, []string{"We've got a penalty.|Absolute bollocks, that. Head down, we go again.", "Penalty.|What a load of shit. Channel it."}},
-	"lastlap":    {0.8, []string{"Last lap. Bring it home.", "This is the last lap. Clean and tidy.", "Final lap. No mistakes now.", "Last lap. Hit your marks, bring it home."}, []string{"Last lap.|Bring it home, and don't do anything fucking stupid.", "Last lap.|Leave it all out there. Fucking have it.", "Final lap.|One more, you mad bastard. Bring it home."}},
-	"win":        {1, []string{"Chequered flag.|You've won it! Brilliant drive! Absolutely brilliant!", "Chequered flag!|That's the win! Get in there! Superb, just superb!"}, []string{"Chequered flag.|You've fucking won it! Get in! What a drive, you absolute monster!", "Chequered flag!|Winner! Fucking winner! That was unbelievable, mate!"}},
-	"podium":     {0.9, []string{"Chequered flag.|{0}|That's a podium. Superb job.", "Chequered flag.|{0}|On the podium! You earned every bit of that."}, []string{"Chequered flag.|{0}|That's a fucking podium! Superb, mate.", "Chequered flag.|{0}|Podium! You absolute fucking weapon!"}},
-	"finish":     {0.4, []string{"Chequered flag.|{0}|Good job. Bring it back.", "Chequered flag.|{0}|Solid drive, plenty to build on.", "Chequered flag.|{0}|Okay, that's us. Well driven."}, []string{"Chequered flag.|{0}|Good graft, mate. You drove the balls off it.", "Chequered flag.|{0}|Not our day. Fuck it, we go again."}},
+	"lastlap":    {0.8, []string{"Last lap. Bring it home.", "This is the last lap. Clean and tidy.", "Final lap. No mistakes now.", "Last lap. Hit your marks, bring it home."}, []string{"Last lap.|Bring it home, and don't do anything fucking stupid."}},
+	"win":        {1, []string{"Chequered flag.|You've won it! Brilliant drive! Absolutely brilliant!", "Chequered flag!|That's the win! Get in there! Superb, just superb!"}, []string{"Chequered flag!|Winner! Fucking winner! That was unbelievable, mate!"}},
+	"podium":     {0.9, []string{"Chequered flag.|{0}|That's a podium. Superb job.", "Chequered flag.|{0}|On the podium! You earned every bit of that."}, []string{"Chequered flag.|{0}|That's a fucking podium! Superb, mate."}},
+	"finish":     {0.4, []string{"Chequered flag.|{0}|Good job. Bring it back.", "Chequered flag.|{0}|Solid drive, plenty to build on.", "Chequered flag.|{0}|Okay, that's us. Well driven."}, []string{"Chequered flag.|{0}|Not our day. Fuck it, we go again."}},
 	"inc":        {0.2, []string{"Incident points.|That's|{0}|total.", "Bit untidy there.|Incidents, we're on|{0}"}, []string{"Incident points.|That's|{0}|total.|Pack that shit in."}},
 	"inclimit":   {0.7, []string{"Incident points.|That's|{0}|and the limit is|{1}|Careful now."}, []string{"Incident points.|That's|{0}|and the limit is|{1}|One more fuck up and we're parked."}},
 	"invalid":    {0.45, []string{"Track limits. That one won't count.", "Lap's deleted. Use it to cool the tyres.", "They've taken that lap away. Reset, go again.", "Lost that one to track limits."}, []string{"Track limits.|Lap's in the bin. Bollocks.", "Lap's deleted.|Shit happens, go again."}},
 	"puncture":   {1, []string{"Puncture.|{0}|Bring it in slowly.", "You've got a puncture.|{0}|Nurse it back, box this lap."}, []string{"Puncture.|{0}|Oh, for fuck's sake. Bring it in slowly.", "Shit, puncture.|{0}|Nurse it back, box this lap."}},
-	"heat":       {0.4, []string{"Engine's running hot. Lift early and find some clean air.", "Temps are climbing. Get out of his slipstream for a bit."}, []string{"Engine's running hot.|She's cooking her tits off. Lift early and find clean air."}},
+	"heat":       {0.4, []string{"Engine's running hot. Lift early and find some clean air.", "Temps are climbing. Get out of his slipstream for a bit."}, []string{}},
 	"damage":     {0.7, []string{"We've got some damage. Tell me how it feels.", "Took a knock there. Check the balance in the next corner.", "That was contact. Have a feel of it, see if it's straight.", "Bit of damage showing. Keep going, we'll watch it."}, []string{"We've got some damage.|That's going to be a pain in the arse. See how it feels.", "Took a knock there.|Clumsy fucker. Check the balance in the next corner.", "Fuck's sake.|Bit of damage showing. Keep going, we'll watch it."}},
 	"damagesecs": {0.7, []string{"We've got damage.|Repairs are about|{0}"}, []string{"We've got damage. Shit.|Repairs are about|{0}"}},
 	"wear":       {0.2, []string{"Tyres are at|{0}|Worst is the|{1}", "Tyre check.|{0}|Weakest one's the|{1}"}, []string{}},
@@ -183,15 +183,15 @@ var lines = map[string]line{
 	"fast":       {0.3, []string{"Faster class behind.|{0}|Hold your line.", "Quicker car coming.|{0}|Stay predictable.", "Faster car on you soon.|{0}|Let him find his own way."}, []string{"Faster class behind.|{0}|Hold your line. Let him do the fucking work."}},
 	"fastn":      {0.3, []string{"Faster traffic behind, a group of them. Hold your line.", "There's a train of quicker cars coming. Nice and predictable."}, []string{"Faster traffic behind, a group of them.|Hold your line, fuck 'em."}},
 	"up":         {0.1, []string{"{0}", "That's|{0}", "Up to|{0}", "Okay,|{0}|now."}, []string{}},
-	"upstart":    {0.7, []string{"Great start!|{0}|Settle in now.", "Lovely getaway.|{0}|Find your rhythm.", "Good start, that's|{0}"}, []string{"Great fucking start!|{0}|Settle in now.", "What a launch!|{0}|Had them for fucking breakfast."}},
-	"upbattle":   {0.95, []string{"{0}|Great move! Really well judged.", "Yes! That's how you do it!|{0}", "Brilliant pass!|{0}|You worked hard for that.", "Got him!|{0}|Lovely, patient stuff.", "That was superb.|{0}|Now pull away from him.", "{0}|What a scrap! Well done, now go and get the next one.", "Mega move.|{0}|Head down, break the tow."}, []string{"{0}|Oh, that's fucking beautiful! What a move!", "Get in! You've mugged him!|{0}", "Yes! Fucking yes!|{0}|You worked for that.", "Sent him to the shop!|{0}|Filthy, that.", "Have some of that!|{0}|Now fuck off up the road.", "{0}|You sneaky bastard! What a pass!", "He's still wondering where the fuck you came from!|{0}"}},
+	"upstart":    {0.7, []string{"Great start!|{0}|Settle in now.", "Lovely getaway.|{0}|Find your rhythm.", "Good start, that's|{0}"}, []string{"Great fucking start!|{0}|Settle in now."}},
+	"upbattle":   {0.95, []string{"{0}|Great move! Really well judged.", "Yes! That's how you do it!|{0}", "Got him!|{0}|Lovely, patient stuff.", "That was superb.|{0}|Now pull away from him.", "{0}|What a scrap! Well done, now go and get the next one.", "Mega move.|{0}|Head down, break the tow."}, []string{"He's still wondering where the fuck you came from!|{0}"}},
 	"upgift":     {0.4, []string{"{0}|He's gone off. We'll take it.", "Car ahead's had a moment.|{0}", "{0}|He's made a mistake there. Thank you very much.", "He's dropped it.|{0}|Keep it on the island yourself.", "Free one.|{0}|Tidy laps now."}, []string{"{0}|He's fucked it up all by himself. We'll take that.", "He's binned it, the daft sod.|{0}"}},
 	"uppit":      {0.1, []string{"{0}|Car ahead's in the pits.", "He's boxed.|{0}|for now.", "{0}|That's him stopping, clear road for you."}, []string{}},
 	"down":       {0.2, []string{"{0}|now.", "That's|{0}|Stay with it.", "We're|{0}|Keep your head."}, []string{}},
-	"downbattle": {0.75, []string{"He's got you.|{0}|Stay right with him, you'll get a run.", "Good fight. He's through.|{0}|Tuck in, use the tow.", "Lost that one.|{0}|He'll make a mistake, be there for it.", "{0}|Don't let him go. You're quick enough.", "Okay, he's by.|{0}|Regroup, get the exit right."}, []string{"He's got you, the bastard.|{0}|Stay right with him.", "{0}|Fuck it. Tuck in, we'll have that back.", "Cheeky fucker.|{0}|Get the exit right and return the favour.", "Shit. He's through.|{0}|Go and ruin his day."}},
+	"downbattle": {0.75, []string{"He's got you.|{0}|Stay right with him, you'll get a run.", "Good fight. He's through.|{0}|Tuck in, use the tow.", "Lost that one.|{0}|He'll make a mistake, be there for it.", "{0}|Don't let him go. You're quick enough.", "Okay, he's by.|{0}|Regroup, get the exit right."}, []string{"{0}|Fuck it. Tuck in, we'll have that back.", "Shit. He's through.|{0}|Go and ruin his day."}},
 	"downpit":    {0.1, []string{"You're out in|{0}", "{0}|after the stop. Now chase them down."}, []string{}},
 	"downoff":    {0.7, []string{"{0}|It's okay, it happens. Reset, get the tyres clean.", "Shake it off.|{0}|Plenty of race left.", "{0}|Forget it. Next corner, that's all that matters."}, []string{"{0}|Well, that was shit. Shake it off, go again.", "Bollocks.|{0}|Never mind. Reset, go again."}},
-	"pressure":   {0.4, []string{"Car behind,|{0}|Defend if you need to.", "Car behind is close.|{0}|Good exits, that's all you need.", "He's looking for a way by.|{0}|Be smart.", "Company behind.|{0}|Don't leave the door open.", "Mirrors.|{0}|Nice wide car."}, []string{"Car behind,|{0}|He's right up your arse. Good exits.", "Company behind.|{0}|Make that car fucking wide."}},
+	"pressure":   {0.4, []string{"Car behind,|{0}|Defend if you need to.", "Car behind is close.|{0}|Good exits, that's all you need.", "He's looking for a way by.|{0}|Be smart.", "Company behind.|{0}|Don't leave the door open.", "Mirrors.|{0}|Nice wide car."}, []string{}},
 	"pitA":       {0.2, []string{"Car ahead is boxing. Clear track, push now.", "He's pitting, car ahead. This is your chance, big laps now.", "Car ahead's in. Free air, make it count."}, []string{"Car ahead is boxing.|Clear track. Fucking push."}},
 	"pitB":       {0.1, []string{"Car behind has boxed.", "That's the car behind into the pits."}, []string{}},
 	"fuelshort":  {0.4, []string{"Fuel. We're short by|{0}|Stop within|{1}", "Fuel update. We won't make it, short by|{0}|Stop within|{1}"}, []string{"Fuel. We're short by|{0}|Pain in the arse. Stop within|{1}"}},
@@ -202,25 +202,25 @@ var lines = map[string]line{
 	"pitin":      {0.1, []string{"Okay, in the lane. Watch your speed.", "Good entry. Nice and calm, hit your box."}, []string{}},
 	"need":       {0.1, []string{"We need at least|{0}", "Put in at least|{0}"}, []string{}},
 	"limoff":     {0.1, []string{"Limiter off. Go go go!"}, []string{}},
-	"out":        {0.2, []string{"You're out. Cold tyres, build into it.", "Good stop. Careful, tyres are cold.", "Okay, you're back out. Give it a couple of corners."}, []string{"You're out.|Tyres are cold as fuck, build into it."}},
+	"out":        {0.2, []string{"You're out. Cold tyres, build into it.", "Good stop. Careful, tyres are cold.", "Okay, you're back out. Give it a couple of corners."}, []string{}},
 	"mins":       {0.1, []string{"{0}|to go.", "{0}|left on the clock."}, []string{}},
 	"togo":       {0.3, []string{"{0}|to go. Keep it tidy.", "{0}|to go.", "{0}|left. You're doing fine."}, []string{"{0}|to go.|Don't get fucking silly now."}},
-	"best":       {0.35, []string{"{0}|That's your best.", "{0}|Personal best. More of that.", "{0}|Bit better again. Good.", "{0}|Quickest yet."}, []string{"{0}|Personal best. That's the shit I like to see."}},
-	"bestbig":    {0.8, []string{"{0}|Wow, where did that come from? Great lap!", "{0}|That's a big step. Really, really good.", "{0}|Massive improvement! Whatever you did, do it again."}, []string{"{0}|Holy shit! Where the fuck did that come from?", "{0}|Fucking mega lap! Do that again.", "{0}|That is absolutely fucking rapid."}},
+	"best":       {0.35, []string{"{0}|That's your best.", "{0}|Personal best. More of that.", "{0}|Bit better again. Good.", "{0}|Quickest yet."}, []string{}},
+	"bestbig":    {0.8, []string{"{0}|Wow, where did that come from? Great lap!", "{0}|That's a big step. Really, really good.", "{0}|Massive improvement! Whatever you did, do it again."}, []string{"{0}|Holy shit! Where the fuck did that come from?", "{0}|That is absolutely fucking rapid."}},
 	"lap":        {0.1, []string{"{0}"}, []string{}},
 	"goodlap":    {0.2, []string{"{0}|Good lap. That's the pace.", "{0}|Good rhythm, keep it there.", "{0}|Right on it. Nice and consistent.", "{0}|That's what we need."}, []string{"{0}|Good shit. Keep it there."}},
 	"offlap":     {0.2, []string{"{0}|Off your best by|{1}", "{0}|You've got|{1}|more in you.", "{0}|That's|{1}|down on your best."}, []string{"{0}|Off your best by|{1}|Bit shit, that. Go again."}},
 	"notclean":   {0.2, []string{"{0}|but it won't count.", "{0}|shame, that one's been deleted."}, []string{}},
 	"gapA":       {0.1, []string{"Car ahead,|{0}", "Gap ahead,|{0}", "{0}|to the car ahead."}, []string{}},
-	"gapAup":     {0.45, []string{"Car ahead,|{0}|You're catching him,|{1}|a lap.", "Gap ahead,|{0}|You're quicker by|{1}|a lap. Keep digging.", "{0}|to the car ahead.|Taking|{1}|a lap out of him."}, []string{"Car ahead,|{0}|You're quicker by|{1}|a lap. Go and mug the fucker."}},
-	"gapAcatch":  {0.45, []string{"Car ahead,|{0}|You'll have him in about|{1}", "{0}|to the car ahead.|You'll be on him in|{1}"}, []string{"Car ahead,|{0}|He's shitting himself. You'll have him in about|{1}"}},
-	"gapAdown":   {0.3, []string{"Car ahead,|{0}|He's pulling away,|{1}|a lap.", "Gap ahead,|{0}|He's got|{1}|a lap on us. Find some time."}, []string{"Car ahead,|{0}|He's pulling away,|{1}|a lap. Pull your fucking finger out."}},
+	"gapAup":     {0.45, []string{"Car ahead,|{0}|You're catching him,|{1}|a lap.", "Gap ahead,|{0}|You're quicker by|{1}|a lap. Keep digging.", "{0}|to the car ahead.|Taking|{1}|a lap out of him."}, []string{}},
+	"gapAcatch":  {0.45, []string{"Car ahead,|{0}|You'll have him in about|{1}"}, []string{}},
+	"gapAdown":   {0.3, []string{"Car ahead,|{0}|He's pulling away,|{1}|a lap.", "Gap ahead,|{0}|He's got|{1}|a lap on us. Find some time."}, []string{}},
 	"gapB":       {0.1, []string{"Car behind,|{0}", "Gap behind,|{0}", "{0}|to the car behind."}, []string{}},
 	"gapBup":     {0.45, []string{"Car behind,|{0}|He's closing,|{1}|a lap.", "Gap behind,|{0}|He's taking|{1}|a lap out of you. Respond."}, []string{"Car behind,|{0}|He's closing,|{1}|a lap. Don't let the bastard settle."}},
 	"gapBdown":   {0.3, []string{"Car behind,|{0}|You're dropping him. Good.", "Gap behind,|{0}|You've broken him, keep going."}, []string{"Car behind,|{0}|You're dropping him. He's fucked."}},
-	"early":      {0.2, []string{"{0}|is costing you|{1}|Brake|{2}|later.", "{0}|is costing you|{1}|You can go|{2}|deeper on the brakes."}, []string{"{0}|is costing you|{1}|Grow a pair and brake|{2}|later."}},
-	"late":       {0.2, []string{"{0}|is costing you|{1}|You're braking too deep and killing the exit. Slow in, fast out.", "{0}|is costing you|{1}|Back the entry off a touch, get the car turned."}, []string{"{0}|is costing you|{1}|You're sending it in like a fucking lunatic. Slow in, fast out."}},
-	"slowmid":    {0.2, []string{"{0}|is costing you|{1}|You can carry|{2}|more through the middle."}, []string{"{0}|is costing you|{1}|You can carry|{2}|more through the middle. Trust the fucking thing."}},
+	"early":      {0.2, []string{"{0}|is costing you|{1}|Brake|{2}|later.", "{0}|is costing you|{1}|You can go|{2}|deeper on the brakes."}, []string{}},
+	"late":       {0.2, []string{"{0}|is costing you|{1}|You're braking too deep and killing the exit. Slow in, fast out.", "{0}|is costing you|{1}|Back the entry off a touch, get the car turned."}, []string{}},
+	"slowmid":    {0.2, []string{"{0}|is costing you|{1}|You can carry|{2}|more through the middle."}, []string{}},
 	"power":      {0.2, []string{"{0}|is costing you|{1}|Get on the power|{2}|sooner."}, []string{"{0}|is costing you|{1}|Get on the fucking power|{2}|sooner."}},
 	"spread":     {0.1, []string{"{0}|is costing you|{1}|Nothing big, just tidy it up."}, []string{}},
 	"copy":       {0.2, []string{"Loud and clear.", "Yep, hear you fine."}, []string{"Loud and fucking clear."}},
@@ -258,6 +258,31 @@ var lines = map[string]line{
 	"raining":    {0.3, []string{"And it's raining."}, []string{"And it's pissing down."}},
 	"what":       {0.2, []string{"Say again?", "Didn't catch that. Say again?"}, []string{"You what? Say again."}},
 	"test":       {1, []string{"This is your engineer. You're P four. Car ahead, one point four."}, []string{"This is your engineer. You're P four. Car ahead, one point four.|Go and get the bastard."}},
+}
+
+// retired lines are never said. They stay listed so the recordings don't change, which saves everyone
+// downloading 90 MB again. Clear them out the next time new lines are recorded.
+var retired = map[string][]string{
+	"hello":      {"Radio check.|All good here, you beautiful bastard. Let's get stuck in."},
+	"green":      {"Go go go!|Get in amongst the bastards!"},
+	"lastlap":    {"Last lap.|Leave it all out there. Fucking have it.", "Final lap.|One more, you mad bastard. Bring it home."},
+	"win":        {"Chequered flag.|You've fucking won it! Get in! What a drive, you absolute monster!"},
+	"podium":     {"Chequered flag.|{0}|Podium! You absolute fucking weapon!"},
+	"finish":     {"Chequered flag.|{0}|Good graft, mate. You drove the balls off it."},
+	"heat":       {"Engine's running hot.|She's cooking her tits off. Lift early and find clean air."},
+	"upstart":    {"What a launch!|{0}|Had them for fucking breakfast."},
+	"upbattle":   {"Brilliant pass!|{0}|You worked hard for that.", "{0}|Oh, that's fucking beautiful! What a move!", "Get in! You've mugged him!|{0}", "Yes! Fucking yes!|{0}|You worked for that.", "Sent him to the shop!|{0}|Filthy, that.", "Have some of that!|{0}|Now fuck off up the road.", "{0}|You sneaky bastard! What a pass!"},
+	"downbattle": {"He's got you, the bastard.|{0}|Stay right with him.", "Cheeky fucker.|{0}|Get the exit right and return the favour."},
+	"pressure":   {"Car behind,|{0}|He's right up your arse. Good exits.", "Company behind.|{0}|Make that car fucking wide."},
+	"out":        {"You're out.|Tyres are cold as fuck, build into it."},
+	"best":       {"{0}|Personal best. That's the shit I like to see."},
+	"bestbig":    {"{0}|Fucking mega lap! Do that again."},
+	"gapAup":     {"Car ahead,|{0}|You're quicker by|{1}|a lap. Go and mug the fucker."},
+	"gapAcatch":  {"{0}|to the car ahead.|You'll be on him in|{1}", "Car ahead,|{0}|He's shitting himself. You'll have him in about|{1}"},
+	"gapAdown":   {"Car ahead,|{0}|He's pulling away,|{1}|a lap. Pull your fucking finger out."},
+	"early":      {"{0}|is costing you|{1}|Grow a pair and brake|{2}|later."},
+	"late":       {"{0}|is costing you|{1}|You're sending it in like a fucking lunatic. Slow in, fast out."},
+	"slowmid":    {"{0}|is costing you|{1}|You can carry|{2}|more through the middle. Trust the fucking thing."},
 }
 
 // The spotter puts the information first, every time, in the same words. Swearing only ever comes after it.
@@ -587,6 +612,14 @@ func sentences(table map[string]line) []string {
 }
 
 func allClips(table map[string]line, values bool) []string {
+	full := map[string]line{}
+	for id, l := range table {
+		if values { // the engineer's lines
+			l.rude = append(append([]string{}, l.rude...), retired[id]...)
+		}
+		full[id] = l
+	}
+	table = full
 	set := map[string]bool{}
 	for _, c := range append(clipsFor(table, values), sentences(table)...) {
 		set[c] = true

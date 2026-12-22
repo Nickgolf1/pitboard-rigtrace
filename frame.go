@@ -6,6 +6,7 @@ type Frame struct {
 	Sim, Track, CarName, SessionName, SessionKey string
 	Stamp                                        float64 // changes whenever the sim publishes new data
 	Driving, Race, Green                         bool
+	Formation                                    bool    // on the grid or the formation lap: racing hasn't started
 	TrackLen                                     float64 // metres
 	Lap                                          int     // laps completed by the player
 	Pct                                          float64 // 0..1 round the lap

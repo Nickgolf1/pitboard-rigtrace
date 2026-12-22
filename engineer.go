@@ -76,6 +76,7 @@ type Engineer struct {
 	flatSince       float64
 	gapSaid         [2]float64 // last gap told: ahead, behind
 	tipSaid         map[int]int
+	pitLast         float64
 	battleAt, pitAt float64
 	gain            float64    // how much the last best lap was better by
 	tyreT, tyreW    [4]float64 // last ones read out
@@ -93,7 +94,7 @@ func (e *Engineer) reset() {
 	e.lap, e.posSaid, e.posNow, e.idA, e.idB = -1, 0, 0, -99, -99
 	e.gapA, e.gapB, e.lapGapA, e.lapGapB, e.trendA, e.trendB, e.dmg, e.wearSaid = 0, 0, 0, 0, 0, 0, 0, 100
 	e.gapSaid, e.tipSaid = [2]float64{}, map[int]int{}
-	e.pitAt = 0
+	e.pitAt, e.pitLast = 0, 0
 	e.sp, e.have, e.lapPit, e.startTrackT, e.pendLap = Spotter{}, false, false, 0, false
 }
 
@@ -162,7 +163,19 @@ func (e *Engineer) tick(f *Frame, now float64) {
 		e.call(now, pNormal, "hello", 40, "hello")
 	}
 	if c.Spotter {
+		if f.InPit || f.Limiter {
+			e.pitLast = now
+		}
+		// Races only, once they've started, and never in the pits or just after leaving them.
+		// It keeps watching while it's silent, so the red side bars still work.
+		talk := (f.Race || c.SpotAlways) && !f.Formation && (e.pitLast == 0 || now-e.pitLast > 2)
+		if !talk {
+			e.r.drop("spot")
+		}
 		e.sp.tick(f, now, func(id string) {
+			if !talk {
+				return
+			}
 			e.r.say(now, "spotter", pSpotter, "spot", 1.2, e.script.pick(spotLines, id, c.Swear))
 		})
 	} else {
@@ -781,7 +794,7 @@ func (e *Engineer) car(f *Frame, now float64) {
 
 func (e *Engineer) traffic(f *Frame, now float64) {
 	me := f.player()
-	if me == nil || f.TrackLen <= 0 || f.InPit {
+	if me == nil || f.TrackLen <= 0 || f.InPit || f.Formation {
 		return
 	}
 	for i := range f.Cars {
@@ -941,7 +954,7 @@ func (e *Engineer) race(f *Frame, now float64) {
 	if pos < 1 {
 		pos = f.Pos
 	}
-	if pos < 1 || f.Checkered {
+	if pos < 1 || f.Checkered || f.Formation {
 		return
 	}
 	if e.posSaid == 0 {

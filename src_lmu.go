@@ -109,6 +109,7 @@ func (s *lmu) parse(b []byte, _ [][]byte, now float64) *Frame {
 	f.SessionKey = "lmu/" + f.Track + "/" + strconv.Itoa(ses)
 	phase := in.u8("phase", 0)
 	f.Green = phase == 5
+	f.Formation = f.Race && phase < 5 // grid, formation lap, start lights
 	f.FCY = phase == 6
 	f.Red = phase == 7
 	f.Checkered = phase == 8
@@ -149,7 +150,8 @@ func (s *lmu) parse(b []byte, _ [][]byte, now float64) *Frame {
 	for i := 0; i < n; i++ {
 		c := view{b, lmuAll.at["veh"] + i*lmuVeh.size(), lmuVeh}
 		car := Car{ID: c.i32("id"), Name: c.str("driver", 32), Class: c.str("class", 32), Pos: c.u8("place", 0),
-			Laps: c.i16("laps"), InPit: c.u8("inPits", 0) != 0, Last: c.f64("last", 0), Best: c.f64("best", 0)}
+			Laps: c.i16("laps"), InPit: c.u8("inPits", 0) != 0 || c.u8("pitState", 0) >= 2, // 2 entering, 3 stopped, 4 leaving
+			Last: c.f64("last", 0), Best: c.f64("best", 0)}
 		car.ClassPace = classPace(car.Class)
 		if f.TrackLen > 0 {
 			car.Pct = c.f64("dist", 0) / f.TrackLen

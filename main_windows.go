@@ -512,7 +512,9 @@ func (x *ui) menu() {
 		b.item(ask, q[0], false, func() { a.mu.Lock(); a.eng.ask(q[1], a.now()); a.mu.Unlock() })
 	}
 	b.line(root)
-	flip(root, "Spotter", c.Spotter, func(c *Config) { c.Spotter = !c.Spotter })
+	sm := b.sub(root, "Spotter")
+	flip(sm, "On", c.Spotter, func(c *Config) { c.Spotter = !c.Spotter })
+	flip(sm, "Also in practice and qualifying", c.SpotAlways, func(c *Config) { c.SpotAlways = !c.SpotAlways })
 	flip(root, "Race engineer", c.Engineer, func(c *Config) { c.Engineer = !c.Engineer })
 	co := b.sub(root, "Lap coach")
 	flip(co, "Corner tips in practice", c.Coach, func(c *Config) { c.Coach = !c.Coach })

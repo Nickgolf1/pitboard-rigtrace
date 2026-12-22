@@ -12,6 +12,7 @@ import (
 type Config struct {
 	Driver         string  `json:"driver"`
 	Spotter        bool    `json:"spotter"`
+	SpotAlways     bool    `json:"spotAlways"` // also in practice and qualifying
 	Engineer       bool    `json:"engineer"`
 	Coach          bool    `json:"coach"`
 	CoachInRace    bool    `json:"coachInRace"`

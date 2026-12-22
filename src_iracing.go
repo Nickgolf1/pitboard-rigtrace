@@ -87,6 +87,7 @@ func (s *iracing) parse(b []byte, _ [][]byte, _ float64) *Frame {
 	f.Driving = n("IsOnTrack") != 0 && n("IsReplayPlaying") == 0
 	state := int(n("SessionState"))
 	f.Green = state == 4
+	f.Formation = f.Race && state < 4
 	f.Lap, f.Pct = max(0, int(n("LapCompleted"))), n("LapDistPct")
 	f.Speed, f.RPM, f.Gear = n("Speed"), n("RPM"), int(n("Gear"))
 	f.Throttle, f.Brake = n("Throttle"), n("Brake")

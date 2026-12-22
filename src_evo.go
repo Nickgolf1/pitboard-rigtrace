@@ -66,6 +66,9 @@ func (s *evo) parse(g []byte, ex [][]byte, _ float64) *Frame {
 	f.GapAhead, f.GapBehind = math.Abs(v.f32("gapA", 0)), math.Abs(v.f32("gapB", 0))
 	f.White = v.u8("lastLap", 0) != 0
 	ses := view{g, evoG.at["session"], evoSes}
+	if f.Race && strings.Contains(strings.ToLower(ses.str("phase", 33)), "formation") {
+		f.Formation, f.Green = true, false
+	}
 	if ms := ses.i32("leftMs"); ms > 0 {
 		f.TimeLeft = float64(ms) / 1000
 	}

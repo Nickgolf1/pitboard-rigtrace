@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -76,6 +77,13 @@ func (r *Radio) say(now float64, who string, prio int, key string, ttl float64, 
 		}
 	}
 	r.q = append(keep, m)
+}
+
+// drop forgets anything still waiting to be said on a subject.
+func (r *Radio) drop(key string) {
+	r.mu.Lock()
+	r.q = slices.DeleteFunc(r.q, func(m Msg) bool { return m.Key == key })
+	r.mu.Unlock()
 }
 
 func (r *Radio) note(now float64, who, text string) {

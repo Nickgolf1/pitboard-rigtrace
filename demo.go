@@ -179,6 +179,7 @@ func (d *demo) step(dt float64) *Frame {
 	m := d.cars[me]
 	f := newFrame("Demo race")
 	f.Stamp, f.Driving, f.Race, f.Green = d.t, true, true, running
+	f.Formation = !running
 	f.Track, f.TrackLen, f.CarName, f.SessionName, f.SessionKey = "Demo Circuit", demoLen, "Demo GT3", "Race", "demo"
 	f.Lap, f.Pct = max(0, int(math.Floor(m.d/demoLen))), math.Mod(m.d+demoLen, demoLen)/demoLen
 	f.Speed, f.Brake, f.Throttle, f.Gear = d.speed, d.brk, d.thr, 1+int(d.speed/14)

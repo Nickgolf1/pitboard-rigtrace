@@ -1,0 +1,36 @@
+Mack current 4.4s took 2s | Radio check. All good here, you beautiful bastard. Let's get stuck in. | Radio check. All good here, you beautiful bastard. Let's get stuck in.
+Mack current 3.4s took 1s | One thirty two point four. That's your best. Fucking mega. | 132.4, that's your best fucking mega.
+Mack current 5.0s took 2s | Car ahead, one point four. You're quicker by two tenths a lap. Go and mug the fucker. | Car ahead 1.4, you're quicker by 2.10ths a lap, go and mug the fucker.
+Mack current 3.6s took 2s | Box, box. Box this lap. We're running on fucking fumes. | Box box box this lap, we are running on fucking fumes.
+Mack current 4.1s took 2s | Corner four is costing you three tenths. Brake ten metres later. | Corner 4 is costing you 3 tenths, break 10 meters later.
+Mack current 2.8s took 1s | Three wide, you're middle. Hold your fucking line. | Three wide your middle, hold your fucking line.
+Mack expressive 4.4s took 62s | Radio check. All good here, you beautiful bastard. Let's get stuck in. | Radio check. All good here, you beautiful bastard. Let's get stuck in.
+Mack expressive 4.4s took 52s | One thirty two point four. That's your best. Fucking mega. | 132.4. That's your best fucking mega.
+Mack expressive 5.4s took 60s | Car ahead, one point four. You're quicker by two tenths a lap. Go and mug the fucker. | Car ahead, 1.4. You're quicker by 2.10s a lap, go and mug the fucker.
+Mack expressive 4.6s took 53s | Box, box. Box this lap. We're running on fucking fumes. | box box box this lap we're running on fucking fumes
+Mack expressive 4.3s took 51s | Corner four is costing you three tenths. Brake ten metres later. | Corner 4 is costing you three tenths, break 10 meters later.
+Mack expressive 3.1s took 40s | Three wide, you're middle. Hold your fucking line. | 3 wide, your middle. Hold your fucking 9.
+Mack fired-up 4.6s took 53s | Radio check. All good here, you beautiful bastard. Let's get stuck in. | Radio check.  All good here you beautiful bastard, let's get stuck in.
+Mack fired-up 4.7s took 55s | One thirty two point four. That's your best. Fucking mega. | 1.32.4. That's your best fucking mega.
+Mack fired-up 6.1s took 66s | Car ahead, one point four. You're quicker by two tenths a lap. Go and mug the fucker. | Car ahead, 1.4. You're quicker by two tensor lap, go and MOTHERFUCKER!
+Mack fired-up 5.6s took 62s | Box, box. Box this lap. We're running on fucking fumes. | Box. Box. Box this lap. We're running on fucking fumes.
+Mack fired-up 4.1s took 50s | Corner four is costing you three tenths. Brake ten metres later. | Corner 4 is costing you three tenths, break 10 meters later.
+Mack fired-up 3.2s took 43s | Three wide, you're middle. Hold your fucking line. | 3 wide, your middle, hold your fucking line.
+Jess current 3.9s took 2s | Radio check. All good here, you beautiful bastard. Let's get stuck in. | Radio check. All good here, you beautiful bastard. Let's get stuck in.
+Jess current 2.9s took 1s | One thirty two point four. That's your best. Fucking mega. | 132.4, that's your best fucking mega.
+Jess current 4.4s took 2s | Car ahead, one point four. You're quicker by two tenths a lap. Go and mug the fucker. | Car ahead 1.4, you're quicker by 2 tensor lap, go and mug the fucker.
+Jess current 3.2s took 2s | Box, box. Box this lap. We're running on fucking fumes. | Box, box, box this lap, we're running on fucking fumes.
+Jess current 3.6s took 2s | Corner four is costing you three tenths. Brake ten metres later. | Corner 4 is costing you 3 tenths, break 10 metres later.
+Jess current 2.3s took 1s | Three wide, you're middle. Hold your fucking line. | 3 wide your middle, hold your fucking line.
+Jess expressive 4.4s took 53s | Radio check. All good here, you beautiful bastard. Let's get stuck in. | Radio check. All good here you beautiful bastard. Let's get stuck in.
+Jess expressive 4.1s took 49s | One thirty two point four. That's your best. Fucking mega. | 132.4. That's your best fucking mega.
+Jess expressive 5.3s took 60s | Car ahead, one point four. You're quicker by two tenths a lap. Go and mug the fucker. | Car ahead, 1.4, you're quicker by 2 tensor lap, go and mug the fucker.
+Jess expressive 4.2s took 50s | Box, box. Box this lap. We're running on fucking fumes. | Box box. Box this lap. We're running on fucking fumes.
+Jess expressive 4.8s took 56s | Corner four is costing you three tenths. Brake ten metres later. | Corner 4 is costing you 3 tenths.  Break, 10 meters later.
+Jess expressive 3.3s took 43s | Three wide, you're middle. Hold your fucking line. | Three wide, your middle, hold your fucking line.
+Jess fired-up 5.3s took 60s | Radio check. All good here, you beautiful bastard. Let's get stuck in. | Radio check, all good here you beautiful bastard, let's get stuck in.
+Jess fired-up 4.9s took 56s | One thirty two point four. That's your best. Fucking mega. | 132.4, that's your best fucking mega.
+Jess fired-up 6.3s took 70s | Car ahead, one point four. You're quicker by two tenths a lap. Go and mug the fucker. | Car ahead, 1.4.  You're quicker by 2 tensor lap, go and mug the fucker.
+Jess fired-up 4.7s took 56s | Box, box. Box this lap. We're running on fucking fumes. | Box box box this lap. We're running on fucking fumes
+Jess fired-up 5.0s took 60s | Corner four is costing you three tenths. Brake ten metres later. | Corner 4 is costing you 3, 10ths, break, 10m later.
+Jess fired-up 3.1s took 42s | Three wide, you're middle. Hold your fucking line. | 3 wide, your middle, hold your fucking line.

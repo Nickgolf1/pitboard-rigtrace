@@ -24,7 +24,10 @@ var (
 	ownName = "PitboardForRigTrace"
 )
 
-const rigClass = "RigTraceOnlyWindow"
+const (
+	rigClass = "RigTraceOnlyWindow"
+	rigTray  = 0x8005 // what Rig Trace Lite's own tray icon sends it when clicked
+)
 
 // call runs a Windows function. UI thread only. The directive matters: it keeps anything pointed to
 // by an argument in one place, and alive, until Windows has finished with it.
@@ -106,6 +109,9 @@ type ui struct {
 	rigShown   bool
 	rigStill   time.Time // when Rig Trace last moved
 	rigWas     rect
+	rigHeld    bool      // shown by us, so hide it again afterwards
+	rigIcon    bool      // its tray icon has been taken away, as ours covers both
+	greet      time.Time // until then both overlays show, so it's clear the app has opened
 	lastBusy   time.Time
 	dragAt     point
 	dragFrom   rect
@@ -262,7 +268,7 @@ func (x *ui) run() {
 func (x *ui) tray(action uintptr) {
 	n := notifyIcon{hwnd: x.hwnd, id: 1, flags: 1 | 2 | 4, msg: wmTray, icon: call(u32, "LoadIconW", x.inst, 1)}
 	n.size = uint32(unsafe.Sizeof(n))
-	t, _ := syscall.UTF16FromString("Pitboard: spotter and engineer")
+	t, _ := syscall.UTF16FromString("Rig Trace Lite and Pitboard")
 	copy(n.tip[:], t)
 	call(shell, "Shell_NotifyIconW", action, uintptr(unsafe.Pointer(&n)))
 }
@@ -314,11 +320,13 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		call(u32, "DestroyWindow", h)
 		return 0
 	case wmDestroy:
+		u.releaseRig()
 		u.tray(2)
 		call(u32, "PostQuitMessage", 0)
 		return 0
 	case u.taskbarMsg():
 		u.tray(0)
+		u.rigIcon = false // Rig Trace adds its icon again now too
 		return 0
 	}
 	return call(u32, "DefWindowProcW", h, m, w, l)
@@ -370,7 +378,16 @@ func (x *ui) follow() {
 	if x.rig == 0 && x.tick%10 == 1 {
 		h, other := findRig()
 		if x.rig = h; h != 0 {
-			x.rigSeen, x.rigNew, x.rigShown = true, true, false
+			if !x.rigSeen {
+				x.greet = time.Now().Add(8 * time.Second)
+				if hint == "" {
+					hint = "Ready. We'll be here when you drive"
+					a.mu.Lock()
+					a.say(hint, 8)
+					a.mu.Unlock()
+				}
+			}
+			x.rigSeen, x.rigNew, x.rigShown, x.rigHeld, x.rigIcon = true, true, false, false, false
 		} else if other && !x.rigSeen && x.tick > 200 && !x.toldFull {
 			x.toldFull = true
 			a.mu.Lock()
@@ -383,7 +400,14 @@ func (x *ui) follow() {
 		return
 	}
 	alpha, through, want := byte(222), false, !c.HideStrip
-	if driving || hint != "" {
+	rigVisible := x.rig != 0 && call(u32, "IsWindowVisible", x.rig) != 0
+	if x.rig != 0 {
+		rigVisible = x.showRig(rigVisible, demoOn || time.Now().Before(x.greet), driving)
+		if !x.rigIcon && x.tick%30 == 0 {
+			x.rigIcon = x.dropRigIcon()
+		}
+	}
+	if driving || hint != "" || rigVisible {
 		x.lastBusy = time.Now()
 	}
 	if c.HideIdle && time.Since(x.lastBusy) > 3*time.Second {
@@ -393,7 +417,7 @@ func (x *ui) follow() {
 	if x.rig != 0 {
 		var r rect
 		call(u32, "GetWindowRect", x.rig, uintptr(unsafe.Pointer(&r)))
-		visible := call(u32, "IsWindowVisible", x.rig) != 0
+		visible := rigVisible
 		r = x.rememberRig(r, visible, c)
 		if r.w() > 50 && r.h() > 30 && r.L > -30000 {
 			x.lastRig = r
@@ -463,6 +487,52 @@ func (x *ui) follow() {
 		x.ops = ops
 		call(u32, "InvalidateRect", x.hwnd, 0, 0)
 	}
+}
+
+// showRig keeps Rig Trace on screen during the demo and just after opening, then hides it again
+// if it was us who showed it. Returns whether it's visible now.
+func (x *ui) showRig(visible, hold, driving bool) bool {
+	switch {
+	case hold && !visible && (!x.rigHeld || x.tick%30 == 0):
+		x.rigHeld = true
+		call(u32, "ShowWindow", x.rig, 8) // without taking the keyboard from anything
+		return true
+	case !hold && x.rigHeld:
+		x.rigHeld = false
+		if visible && !driving {
+			call(u32, "ShowWindow", x.rig, 0)
+			return false
+		}
+	}
+	return visible
+}
+
+// dropRigIcon takes away Rig Trace's tray icon. Its menu is in ours instead.
+func (x *ui) dropRigIcon() bool {
+	n := notifyIcon{hwnd: x.rig, id: 1}
+	n.size = uint32(unsafe.Sizeof(n))
+	return call(shell, "Shell_NotifyIconW", 2, uintptr(unsafe.Pointer(&n))) != 0
+}
+
+// releaseRig leaves Rig Trace as it was, for when it carries on without us.
+func (x *ui) releaseRig() {
+	if x.rig == 0 || call(u32, "IsWindow", x.rig) == 0 {
+		return
+	}
+	if x.rigHeld {
+		call(u32, "ShowWindow", x.rig, 0)
+	}
+	if x.rigIcon { // it puts its icon back when told the taskbar is new
+		call(u32, "PostMessageW", x.rig, uintptr(x.taskbar), 0, 0)
+	}
+}
+
+// rigMenu opens Rig Trace's own menu, the way clicking its icon would.
+func (x *ui) rigMenu() {
+	var pid uint32
+	call(u32, "GetWindowThreadProcessId", x.rig, uintptr(unsafe.Pointer(&pid)))
+	call(u32, "AllowSetForegroundWindow", uintptr(pid))
+	call(u32, "PostMessageW", x.rig, rigTray, 1, wmRUp)
 }
 
 // rememberRig puts Rig Trace back where it was last time, then keeps note of where it's moved to.
@@ -594,6 +664,10 @@ func (x *ui) menu() {
 	b := &menuBuilder{}
 	root := call(u32, "CreatePopupMenu")
 	flip := func(m uintptr, t string, on bool, f func(*Config)) { b.item(m, t, on, func() { a.change(f) }) }
+	if x.rig != 0 {
+		b.item(root, "Rig Trace Lite settings...", false, x.rigMenu)
+		b.line(root)
+	}
 	ask := b.sub(root, "Ask the engineer")
 	for _, q := range [][2]string{{"Fuel", "how's my fuel"}, {"Gaps", "what's the gap"}, {"Should I pit?", "should I pit"}, {"Where am I losing time?", "where am I losing time"}, {"Tyres", "how are my tyres"},
 		{"Best lap", "what's my best lap"}, {"Time left", "how long left"}, {"Weather", "how's the weather"}, {"Say again", "say again"}} {
@@ -725,12 +799,12 @@ func (x *ui) menu() {
 	b.line(root)
 	rig := x.rig
 	if rig != 0 {
-		b.item(root, "Exit both", false, func() {
+		b.item(root, "Exit", false, func() {
 			call(u32, "PostMessageW", rig, wmClose, 0, 0)
 			call(u32, "DestroyWindow", x.hwnd)
 		})
 	}
-	b.item(root, "Exit spotter and engineer", false, func() { call(u32, "DestroyWindow", x.hwnd) })
+	b.item(root, "Exit Pitboard only", false, func() { call(u32, "DestroyWindow", x.hwnd) })
 	var p point
 	call(u32, "GetCursorPos", uintptr(unsafe.Pointer(&p)))
 	call(u32, "SetForegroundWindow", x.hwnd)

@@ -45,6 +45,8 @@ for ($i = 0; $i -lt 30; $i++) { Start-Sleep 1; if ($i % 6 -eq 5) { Shot "race$i"
 $a = Rect $rig; $b = Rect $me
 Check 'follows a move and resize' ($b.L -eq 100 -and $b.Rt -eq 820 -and $b.T -eq $a.B + 12 -and ($b.B - $b.T) -eq 93)
 Shot 'large' 80 40 760 420
+[void][W]::ShowWindow($rig, 0); Start-Sleep 2
+Check 'demo shows both overlays together' ([W]::IsWindowVisible($rig) -and [W]::IsWindowVisible($me))
 $ex = [W]::GetWindowLongPtr($rig, -20).ToInt64()
 [void][W]::SetWindowLongPtr($rig, -20, [IntPtr]($ex -bor 0x20)); Start-Sleep 1
 Check 'copies the click-through lock' (([W]::GetWindowLongPtr($me, -20).ToInt64() -band 0x20) -ne 0)

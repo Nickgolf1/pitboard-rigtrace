@@ -5,6 +5,8 @@ Rig Trace itself is not modified.
 
 Put `Pitboard for Rig Trace.exe` in the same folder as `RigTrace-Lite.exe` and run it. It starts Lite, never the full Rig Trace, and attaches a strip to it.
 `go run . bundle <pitboard.exe> <rigtrace-lite.exe> <out.exe>` makes a single file that carries Lite inside; updates keep it.
+The two act as one app: both overlays show and hide together, and one tray icon covers both, with Lite's own settings in its menu.
+
 Right-click the strip, or its tray icon, for every setting. Settings, best laps and `log.txt` are in `%APPDATA%\Pitboard for Rig Trace`.
 
 It checks this page for a new version when it starts and updates itself. Turn that off under **Updates** in the menu.

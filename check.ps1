@@ -73,7 +73,10 @@ Check 'puts Rig Trace back where it was' ($a.L -eq 100 -and $a.T -eq 60)
 Check 'strip is locked underneath it' ($b.L -eq 100 -and $b.T -eq $a.B + 8)
 Stop-Both
 $j = Get-Content $cfg -Raw | ConvertFrom-Json; $j.dock = 'free'; $j.x = 300; $j.y = 500; $j | ConvertTo-Json | Set-Content $cfg -Encoding ascii
+"before: " + ((Get-Content $cfg -Raw) -replace '\s+', '')
 Again; $b = Rect $me
+"after: " + ((Get-Content $cfg -Raw) -replace '\s+', '')
+"strip $($b.L),$($b.T),$($b.Rt),$($b.B)  screen $([Windows.Forms.SystemInformation]::VirtualScreen)"
 Check 'unlocked strip opens where it was dragged' ($b.L -eq 300 -and $b.T -eq 500)
 [void][W]::SetWindowPos($rig, 0, 40, 30, 0, 0, 0x15); Start-Sleep 3; $b = Rect $me
 Check 'unlocked strip stays put when Rig Trace moves' ($b.L -eq 300 -and $b.T -eq 500)

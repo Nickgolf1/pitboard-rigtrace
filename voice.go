@@ -30,6 +30,7 @@ func recipes() []recipe {
 	return []recipe{
 		{"Mack", false, "calm, British", map[string]float64{"bm_george": 0.45, "bm_fable": 0.3, "am_michael": 0.25}, "chatterbox", "en-gb", 1.12, eng},
 		{"Jess", false, "sharp, British", map[string]float64{"bf_emma": 0.65, "af_heart": 0.35}, "chatterbox", "en-gb", 1.12, eng},
+		{"Cole", false, "deep, American", map[string]float64{"am_michael": 0.5, "am_fenrir": 0.3, "am_onyx": 0.2}, "chatterbox", "en-us", 1.12, eng},
 		{"Kip", true, "quick, for the spotter", map[string]float64{"am_puck": 0.5, "am_fenrir": 0.25, "bm_george": 0.25}, "kokoro", "en-gb", 1.28, spot},
 	}
 }

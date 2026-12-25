@@ -1,6 +1,6 @@
 """Records one share of a voice: python make.py script.json NAME out/ PART PARTS
 
-Every voice starts as a blend of Kokoro voices (Apache-2.0). Mack and Jess are then performed by
+Every voice starts as a blend of Kokoro voices (Apache-2.0). The engineers are then performed by
 Chatterbox (MIT) speaking in that blended voice: steady for normal calls, fired up for the big moments.
 Each performance is checked with speech recognition. If the words or numbers don't come out right
 after three tries, the plain Kokoro reading is used, so a wrong number never gets in."""

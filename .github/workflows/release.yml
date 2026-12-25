@@ -99,10 +99,10 @@ jobs:
         with: { path: v, pattern: 'voice-*', merge-multiple: true }
       - run: |
           mkdir -p v done
-          for v in Mack Jess Kip; do go run . pack $v v old done/$v.pbv; done
+          for v in Mack Jess Cole Kip; do go run . pack $v v old done/$v.pbv; done
           cd done && ls -l
           python3 -c "import glob,hashlib,json;json.dump({f[:-4]:hashlib.sha256(open(f,'rb').read()).hexdigest() for f in glob.glob('*.pbv')},open('voices.json','w'))"
-          gh release create "voices-${{ needs.plan.outputs.voices }}" *.pbv voices.json --latest=false --target "$GITHUB_SHA" --title "Voices ${{ needs.plan.outputs.voices }}" --notes "Mack, Jess and Kip. Blended from Kokoro voices (Apache-2.0), Mack and Jess performed with Chatterbox (MIT). Pitboard downloads these by itself."
+          gh release create "voices-${{ needs.plan.outputs.voices }}" *.pbv voices.json --latest=false --target "$GITHUB_SHA" --title "Voices ${{ needs.plan.outputs.voices }}" --notes "Mack, Jess, Cole and Kip. Blended from Kokoro voices (Apache-2.0), all but Kip performed with Chatterbox (MIT). Pitboard downloads these by itself."
   windows:
     needs: [plan, voices]
     if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.plan.outputs.needed == 'false' || needs.voices.result == 'success') }}

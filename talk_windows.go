@@ -195,7 +195,7 @@ func (t *talker) fetchVoices() {
 			continue
 		}
 		if old, _ := filepath.Glob(filepath.Join(dir, name+"-*.pbv")); len(old) > 0 {
-			t.use(name, old[len(old)-1]) // last version's recording covers most lines meanwhile
+			t.use(name, newest(old)) // last version's recording covers most lines meanwhile
 		}
 		if repo == "" {
 			continue
@@ -249,6 +249,17 @@ func (t *talker) fetchVoices() {
 			}
 		}
 	}
+}
+
+// newest picks the file changed last. The names are fingerprints, so their order means nothing.
+func newest(files []string) (best string) {
+	var at time.Time
+	for _, f := range files {
+		if i, err := os.Stat(f); err == nil && (best == "" || i.ModTime().After(at)) {
+			best, at = f, i.ModTime()
+		}
+	}
+	return best
 }
 
 func (t *talker) use(name, file string) error {

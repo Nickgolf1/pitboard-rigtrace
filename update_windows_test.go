@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 	"unsafe"
 )
 
@@ -64,5 +65,16 @@ func TestSpeechControls(t *testing.T) {
 	}
 	if r := v.call(vWaitDone, 0); r != 0 {
 		t.Errorf("idle voice reports busy: 0x%x", r)
+	}
+}
+
+func TestNewestVoiceFile(t *testing.T) {
+	d := t.TempDir()
+	a, b := filepath.Join(d, "Mack-b.pbv"), filepath.Join(d, "Mack-d.pbv")
+	os.WriteFile(a, nil, 0o644)
+	os.WriteFile(b, nil, 0o644)
+	os.Chtimes(b, time.Now(), time.Now().Add(-time.Hour))
+	if newest([]string{a, b}) != a {
+		t.Error("picked the older voice")
 	}
 }

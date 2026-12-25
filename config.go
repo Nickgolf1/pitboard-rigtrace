@@ -21,6 +21,8 @@ type Config struct {
 	GapEvery       int     `json:"gapEvery"`
 	ReportEvery    int     `json:"reportEvery"` // laps between fuel and tyre reports, 0 off
 	PitLoss        float64 `json:"pitLoss"`
+	AutoPit        bool    `json:"autoPit"`   // use measured pit stops instead of PitLoss
+	QualiHelp      bool    `json:"qualiHelp"` // gaps and clear track in qualifying
 	BrakeBeep      bool    `json:"brakeBeep"`
 	BrakeLead      float64 `json:"brakeLead"`
 	EngineerVoice  string  `json:"engVoice"` // one of ours, or the name of a Windows voice
@@ -43,7 +45,7 @@ type Config struct {
 }
 
 func defaults() Config {
-	return Config{AutoUpdate: true, Dock: "under", HideIdle: true, EngineerVoice: "Mack", SpotterVoice: "Kip", Swear: 0, RadioSound: true, Spotter: true, Engineer: true, Coach: true, LapTimes: true, QuietInCorners: true, GapEvery: 1, ReportEvery: 4, PitLoss: 35, BrakeLead: 0.6, Rate: 0, Volume: 100}
+	return Config{AutoUpdate: true, Dock: "under", HideIdle: true, EngineerVoice: "Mack", SpotterVoice: "Kip", Swear: 0, RadioSound: true, Spotter: true, Engineer: true, Coach: true, LapTimes: true, QuietInCorners: true, GapEvery: 1, ReportEvery: 4, PitLoss: 35, AutoPit: true, BrakeLead: 0.6, Rate: 0, Volume: 100}
 }
 
 func (c *Config) tidy() {
@@ -116,6 +118,16 @@ func (s *Store) load(k string) *Trace {
 		return nil
 	}
 	return &t
+}
+func (s *Store) loadPit(k string) float64 {
+	var p pitMemory
+	if s.dir == "" {
+		return 0
+	}
+	if b, err := os.ReadFile(filepath.Join(s.dir, s.pitFile(k))); err != nil || json.Unmarshal(b, &p) != nil || p.Loss < 8 || p.Loss > 150 {
+		return 0
+	}
+	return p.Loss
 }
 func (s *Store) config() Config {
 	c := defaults()

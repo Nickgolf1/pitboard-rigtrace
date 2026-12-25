@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log"
 	"math"
 	"strings"
 )
@@ -28,7 +29,7 @@ var (
 		b("static", "timed", "online").i32("num").bytes(33, "nation").f32("lon", "lat").bytes(33, "track", "config").f32("len")
 )
 
-type evo struct{}
+type evo struct{ flag, gflag int }
 
 func (s *evo) name() string    { return "Assetto Corsa EVO" }
 func (s *evo) mapping() string { return `Local\acevo_pmf_graphics` }
@@ -65,6 +66,11 @@ func (s *evo) parse(g []byte, ex [][]byte, _ float64) *Frame {
 	f.InPit = v.u8("pitLane", 0) != 0 || v.u8("box", 0) != 0
 	f.GapAhead, f.GapBehind = math.Abs(v.f32("gapA", 0)), math.Abs(v.f32("gapB", 0))
 	f.White = v.u8("lastLap", 0) != 0
+	// What these numbers mean isn't published, so note them down until they've been matched to real flags.
+	if a, b := v.i32("flag"), v.i32("gflag"); a != s.flag || b != s.gflag {
+		s.flag, s.gflag = a, b
+		log.Printf("AC EVO flag %d, session flag %d, lap %d at %.2f", a, b, f.Lap, f.Pct)
+	}
 	ses := view{g, evoG.at["session"], evoSes}
 	if f.Race && strings.Contains(strings.ToLower(ses.str("phase", 33)), "formation") {
 		f.Formation, f.Green = true, false
@@ -76,6 +82,7 @@ func (s *evo) parse(g []byte, ex [][]byte, _ float64) *Frame {
 		f.LapsLeft = max(0, t-f.Lap)
 		f.TimeLeft = -1
 	}
+	f.TyreLive = true
 	f.AirT, f.TrackT, f.HasWeather = rdF32(p, 288), rdF32(p, 292), true
 	for i := 0; i < 5; i++ {
 		f.Damage += rdF32(p, 224+4*i)

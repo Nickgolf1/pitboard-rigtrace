@@ -113,9 +113,11 @@ func (s *lmu) parse(b []byte, _ [][]byte, now float64) *Frame {
 	f.FCY = phase == 6
 	f.Red = phase == 7
 	f.Checkered = phase == 8
-	for i := 0; i < 3; i++ {
-		// 1 is a local yellow; other values have been seen meaning "no flag"
-		f.Yellow = f.Yellow || in.u8("sectorFlag", i) == 1
+	f.HasSectors = true
+	for i := 0; i < 3 && f.Green; i++ {
+		// in lap order. 1 is a local yellow; other values have been seen meaning "no flag"
+		f.SecFlag[i] = in.u8("sectorFlag", i) == 1
+		f.Yellow = f.Yellow || f.SecFlag[i]
 	}
 	v := func(n string) float64 { return me.f64(n, 0) }
 	f.Speed = math.Hypot(me.f64("vel", 0), me.f64("vel", 2))
@@ -135,6 +137,13 @@ func (s *lmu) parse(b []byte, _ [][]byte, now float64) *Frame {
 		f.TyreTemp[i] = (w.f64("inner", 0)+w.f64("inner", 1)+w.f64("inner", 2))/3 - 273.15
 		f.TyreWear[i] = w.f64("wear", 0)
 		f.Puncture[i] = w.u8("flat", 0) != 0
+		f.BrakeTemp[i] = w.f64("brakeTemp", 0)
+		f.TyreOpt += w.f32("optimal", 0) / 4
+	}
+	f.TyreLive = true
+	f.Wet = max(0, min(1, in.f64("avgWet", 0)))
+	if n := strings.ToLower(me.str("fCmpName", 18)); n != "" {
+		f.KnowTyres, f.OnWets = true, strings.Contains(n, "wet") || strings.Contains(n, "rain")
 	}
 	f.AirT, f.TrackT, f.Rain, f.HasWeather = in.f64("air", 0), in.f64("trackT", 0), in.f64("rain", 0), true
 	if end := in.f64("end", 0); end > 0 && end < 1e6 {
@@ -150,11 +159,12 @@ func (s *lmu) parse(b []byte, _ [][]byte, now float64) *Frame {
 	for i := 0; i < n; i++ {
 		c := view{b, lmuAll.at["veh"] + i*lmuVeh.size(), lmuVeh}
 		car := Car{ID: c.i32("id"), Name: c.str("driver", 32), Class: c.str("class", 32), Pos: c.u8("place", 0),
-			Laps: c.i16("laps"), InPit: c.u8("inPits", 0) != 0 || c.u8("pitState", 0) >= 2, // 2 entering, 3 stopped, 4 leaving
+			Laps: c.i16("laps"), InPit: c.u8("inPits", 0) != 0 || (c.u8("pitState", 0) >= 2 && c.u8("pitState", 0) <= 4), // 2 entering, 3 stopped, 4 leaving. 5 is seen on cars out on track
 			Last: c.f64("last", 0), Best: c.f64("best", 0)}
 		car.ClassPace = classPace(car.Class)
+		car.Sector = (c.u8("sector", 0) + 2) % 3 // the game counts them 1, 2, 0
 		if f.TrackLen > 0 {
-			car.Pct = c.f64("dist", 0) / f.TrackLen
+			car.Pct = max(0, c.f64("dist", 0)/f.TrackLen) // a little below zero in some garages
 		}
 		if t, ok := telByID[car.ID]; ok {
 			car.Speed = math.Hypot(t.f64("vel", 0), t.f64("vel", 2))
@@ -169,7 +179,11 @@ func (s *lmu) parse(b []byte, _ [][]byte, now float64) *Frame {
 		}
 		if car.ID == id {
 			car.Player = true
-			f.Lap, f.Pos, f.InPit = car.Laps, car.Pos, car.InPit
+			f.Lap, f.Pos, f.InPit, f.Sector = car.Laps, car.Pos, car.InPit, car.Sector
+			f.BrakeMax = 850
+			if car.ClassPace > 0 && car.ClassPace <= 2 { // carbon brakes
+				f.BrakeMax = 1000
+			}
 			f.LastLap, f.BestLap = car.Last, car.Best
 			f.Blue = c.u8("flag", 0) == 6
 			f.Penalties = c.i16("penalties")

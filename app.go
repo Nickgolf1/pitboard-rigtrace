@@ -179,7 +179,7 @@ func (a *App) guard(f func()) {
 // phrases the microphone listens for
 var phrases = []string{"how's my fuel", "fuel", "what's the gap", "gap ahead", "gap behind", "who's behind", "what position am I in", "position",
 	"last lap time", "what's my best lap", "how are my tyres", "tyres", "any damage", "damage report", "how long left", "laps remaining",
-	"should I pit", "pit strategy", "where am I losing time", "how's the weather", "track temperature", "radio check", "say again", "repeat that",
+	"should I pit", "pit strategy", "should I undercut", "do I need to save fuel", "where am I losing time", "how's the weather", "track temperature", "radio check", "say again", "repeat that",
 	"keep quiet", "be quiet", "keep me informed", "talk to me"}
 
 // input handles push to talk and what the microphone hears.

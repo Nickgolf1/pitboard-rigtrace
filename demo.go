@@ -23,11 +23,13 @@ type demo struct {
 	brk, thr float64
 	stop     float64
 	pit      bool
+	spunAt   float64
 }
 type demoCar struct {
 	name, class             string
 	pace, d, lat, latTarget float64
 	lapT, last, best        float64
+	broken                  bool // stopped at the side of the track for a moment
 }
 
 const demoLen, demoLaps = 2600.0, 12
@@ -78,6 +80,21 @@ func (d *demo) step(dt float64) *Frame {
 	me := 3
 	const start = 4.0
 	running := d.t > start
+	if d.t > 150 && d.spunAt == 0 { // someone well ahead stops, which brings out a yellow
+		far, who := 9e9, -1
+		for i := range d.cars {
+			g := math.Mod(d.cars[i].d-d.cars[me].d+10*demoLen, demoLen)
+			if i != me && g > 700 && g < min(far, 1500) {
+				far, who = g, i
+			}
+		}
+		if who >= 0 {
+			d.cars[who].broken, d.spunAt = true, d.t
+		}
+	}
+	for i := range d.cars {
+		d.cars[i].broken = d.cars[i].broken && d.t < d.spunAt+25
+	}
 	for i := range d.cars {
 		c := &d.cars[i]
 		if !running {
@@ -134,6 +151,9 @@ func (d *demo) step(dt float64) *Frame {
 				if j != i && g > 0 && g < 7 && math.Abs(d.cars[j].lat-c.lat) < 1.9 {
 					v *= 0.97
 				}
+			}
+			if c.broken {
+				v = 0
 			}
 			c.lat += math.Max(-2.5*dt, math.Min(2.5*dt, c.latTarget-c.lat))
 		}
@@ -192,7 +212,8 @@ func (d *demo) step(dt float64) *Frame {
 	if d.t > 330 {
 		f.Rain = math.Min(0.3, (d.t-330)/200)
 	}
-	f.Yellow = d.t > 150 && d.t < 162
+	f.Yellow = d.spunAt > 0 && d.t > d.spunAt+1 && d.t < d.spunAt+25
+	f.TyreLive, f.Wet = true, math.Max(0, math.Min(1, (d.t-330)/300))
 	f.HasLimiter, f.InPit, f.Limiter = true, d.pit, d.pit && d.speed < 24
 	for i := range f.TyreTemp {
 		f.TyreTemp[i] = 55 + 32*(1-math.Exp(-d.t/60)) + float64(i%2)*3
@@ -217,7 +238,7 @@ func (d *demo) step(dt float64) *Frame {
 			f.Pos, f.ClassPos = p+1, cp[c.class]
 			car.Laps, car.Speed = f.Lap, f.Speed
 		}
-		if !running {
+		if !running || c.broken {
 			car.Speed = 0
 		}
 		f.Cars = append(f.Cars, car)

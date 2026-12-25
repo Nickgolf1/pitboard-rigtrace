@@ -96,7 +96,7 @@ func strip(e *Engineer, r *Radio, hint string, now float64, w int, k float64, li
 			x := in + i*cw
 			o = append(o, op{x, px(4), cw, px(12), cDim, c.label, px(10), false, centre}, op{x, px(15), cw, px(21), c.col, c.val, px(17), true, centre})
 		}
-		if c := flagColor(f); c != 0 {
+		if c := flagColor(f, e.aw.yel); c != 0 {
 			o = append(o, op{0, 0, w, px(3), c, "", 0, false, 0})
 		}
 	}
@@ -149,11 +149,11 @@ func strip(e *Engineer, r *Radio, hint string, now float64, w int, k float64, li
 	return o
 }
 
-func flagColor(f *Frame) uint32 {
+func flagColor(f *Frame, yellow bool) uint32 { // yellow is only for trouble that matters to us
 	switch {
 	case f.Red:
 		return cRed
-	case f.Yellow, f.FCY:
+	case yellow, f.FCY:
 		return cYellow
 	case f.Blue:
 		return cBlue

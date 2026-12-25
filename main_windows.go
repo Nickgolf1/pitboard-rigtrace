@@ -688,6 +688,7 @@ func (x *ui) menu() {
 	ch := b.sub(root, "What the engineer says")
 	flip(ch, "Only talk on the straights", c.QuietInCorners, func(c *Config) { c.QuietInCorners = !c.QuietInCorners })
 	flip(ch, "Lap times in races", c.LapTimes, func(c *Config) { c.LapTimes = !c.LapTimes })
+	flip(ch, "Qualifying help: gaps and clear track", c.QualiHelp, func(c *Config) { c.QualiHelp = !c.QualiHelp })
 	b.line(ch)
 	for _, n := range []int{1, 2, 3, 5, 0} {
 		t := fmt.Sprintf("Gaps every %d laps", n)
@@ -709,6 +710,8 @@ func (x *ui) menu() {
 		flip(re, t, c.ReportEvery == n, func(c *Config) { c.ReportEvery = n })
 	}
 	pl := b.sub(ch, "Time lost in a pit stop")
+	flip(pl, "Learn it from real stops", c.AutoPit, func(c *Config) { c.AutoPit = !c.AutoPit })
+	b.line(pl)
 	for _, v := range []float64{20, 25, 30, 35, 45, 60, 80} {
 		flip(pl, fmt.Sprintf("%.0f seconds", v), c.PitLoss == v, func(c *Config) { c.PitLoss = v })
 	}

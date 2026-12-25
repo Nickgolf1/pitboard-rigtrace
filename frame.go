@@ -25,9 +25,18 @@ type Frame struct {
 	HasSides                                     bool // the sim tells us directly who is alongside
 	Left, Right                                  int
 	GapAhead, GapBehind                          float64 // only when the sim supplies them, else 0
+	HasSectors                                   bool    // yellows come with their sector
+	SecFlag                                      [3]bool
+	Sector                                       int // the player's, 0 to 2
 	Yellow, FCY, Blue, White, Checkered, Black   bool
 	Red, Repair                                  bool
 	TyreTemp, TyreWear                           [4]float64 // wear = tread remaining 0..1, -1 unknown
+	TyreLive                                     bool       // temperatures change while driving
+	TyreOpt                                      float64    // best temperature, 0 unknown
+	BrakeTemp                                    [4]float64
+	BrakeMax                                     float64 // too hot above this, 0 unknown
+	Wet                                          float64 // how wet the racing line is 0..1, -1 unknown
+	OnWets, KnowTyres                            bool
 	Puncture                                     [4]bool
 	Overheat                                     bool
 	AirT, TrackT, Rain                           float64 // Rain 0..1
@@ -41,6 +50,7 @@ type Car struct {
 	Num, Name, Class    string
 	ClassPace           float64 // lower = quicker class, 0 unknown
 	Pos, ClassPos, Laps int
+	Sector              int
 	Pct, Speed          float64
 	InPit, Player       bool
 	Last, Best          float64
@@ -49,7 +59,7 @@ type Car struct {
 }
 
 func newFrame(sim string) *Frame {
-	return &Frame{Sim: sim, Energy: -1, TimeLeft: -1, LapsLeft: -1, LapValid: true, TyreWear: [4]float64{-1, -1, -1, -1}}
+	return &Frame{Sim: sim, Energy: -1, TimeLeft: -1, LapsLeft: -1, Wet: -1, LapValid: true, TyreWear: [4]float64{-1, -1, -1, -1}}
 }
 
 func (f *Frame) player() *Car {

@@ -24,6 +24,15 @@ type carTrack struct {
 	slow   float64 // seconds well off the pace, in one go
 	offAt  float64 // when it last went off or crawled
 	pos    int     // class position when we last spoke about places
+
+	crawl         float64 // seconds stopped or crawling
+	hazAt, hazPct float64 // when and where that last was
+	far           bool    // a slower car we've seen from a distance
+	lapSaid       float64 // when we were told about it
+	lane, newPit  bool
+	laneAt        float64
+	lanePct       float64
+	still         float64 // seconds stopped in the pits
 }
 
 type Engineer struct {
@@ -80,6 +89,8 @@ type Engineer struct {
 	battleAt, pitAt float64
 	gain            float64    // how much the last best lap was better by
 	tyreT, tyreW    [4]float64 // last ones read out
+	aw              aware
+	askedFuel       float64
 }
 
 func newEngineer(r *Radio, cfg func() Config, st *Store) *Engineer {
@@ -94,7 +105,8 @@ func (e *Engineer) reset() {
 	e.lap, e.posSaid, e.posNow, e.idA, e.idB = -1, 0, 0, -99, -99
 	e.gapA, e.gapB, e.lapGapA, e.lapGapB, e.trendA, e.trendB, e.dmg, e.wearSaid = 0, 0, 0, 0, 0, 0, 0, 100
 	e.gapSaid, e.tipSaid = [2]float64{}, map[int]int{}
-	e.pitAt, e.pitLast = 0, 0
+	e.pitAt, e.pitLast, e.askedFuel = 0, 0, -99
+	e.aw = aware{behindID: -99, yelSec: -1, cutLap: -99}
 	e.sp, e.have, e.lapPit, e.startTrackT, e.pendLap = Spotter{}, false, false, 0, false
 }
 
@@ -149,11 +161,17 @@ func (e *Engineer) tick(f *Frame, now float64) {
 	ck := f.Sim + "|" + f.Track + "|" + f.CarName
 	if ck != e.carKey || e.coach == nil {
 		e.carKey = ck
+		delete(e.once, "pitfile")
+		e.aw.stopLoss, e.aw.rivals = 0, nil
 		e.coach = newCoach(f.TrackLen)
 		if t := e.store.load(ck); t != nil && len(t.T) == e.coach.n+1 {
 			e.coach.setRef(t)
 			e.coach.refIsSaved = true
 		}
+	}
+	if e.aw.stopLoss == 0 && !e.once["pitfile"] {
+		e.once["pitfile"] = true
+		e.aw.stopLoss = e.store.loadPit(ck)
 	}
 	if !e.have {
 		e.pf, e.have, e.dmg, e.lapEnergy, e.lapFuel = *f, true, f.Damage, f.Energy, f.Fuel
@@ -162,6 +180,8 @@ func (e *Engineer) tick(f *Frame, now float64) {
 		e.greeted = e.key
 		e.call(now, pNormal, "hello", 40, "hello")
 	}
+	e.timing(f, now)
+	e.watch(f, now)
 	if c.Spotter {
 		if f.InPit || f.Limiter {
 			e.pitLast = now
@@ -178,18 +198,28 @@ func (e *Engineer) tick(f *Frame, now float64) {
 			}
 			e.r.say(now, "spotter", pSpotter, "spot", 1.2, e.script.pick(spotLines, id, c.Swear))
 		})
+		e.rejoinSafe(f, now, func(id string) {
+			if talk {
+				e.r.say(now, "spotter", pSpotter, "rejoin", 1.5, e.script.pick(spotLines, id, c.Swear))
+			}
+		})
 	} else {
 		e.sp = Spotter{}
 	}
-	e.timing(f, now)
 	e.battles(f, now)
+	e.stops(f, now)
 	if f.Driving {
 		done := e.coach.tick(f, now)
 		e.laps(f, now, done)
 		if c.Engineer {
+			e.trouble(f, now)
+			e.yellows(f, now)
 			e.flags(f, now)
 			e.car(f, now)
+			e.tyreCare(f, now)
 			e.traffic(f, now)
+			e.lapping(f, now)
+			e.qualiHelp(f, now)
 			if f.Race {
 				e.race(f, now)
 			}
@@ -215,7 +245,7 @@ func (e *Engineer) timing(f *Frame, now float64) {
 		}
 		t := e.cars[c.ID]
 		if t == nil {
-			t = &carTrack{slot: -1, prev: c.Pct, prevAt: now, speed: c.Speed}
+			t = &carTrack{newPit: true, lapSaid: -99, slot: -1, prev: c.Pct, prevAt: now, speed: c.Speed}
 			e.cars[c.ID] = t
 		}
 		t.seen = now
@@ -398,6 +428,7 @@ func (e *Engineer) lapDone(f *Frame, now float64) {
 	if f.Race {
 		if !f.Checkered {
 			e.raceLap(f, now, t, pb)
+			e.strategy(f, now)
 			e.report(f, now)
 		}
 		return
@@ -481,7 +512,7 @@ func (e *Engineer) report(f *Frame, now float64) {
 	if n < 1 {
 		return
 	}
-	if f.Lap%n == 0 && e.fuel(f).Known {
+	if f.Lap%n == 0 && e.fuel(f).Known && now-e.askedFuel > 60 {
 		e.r.say(now, "engineer", pNormal, "rfuel", 90, e.fuelLine(f))
 	}
 	// iRacing only measures tyres in the pits, so don't read out numbers that haven't moved
@@ -664,7 +695,10 @@ func (e *Engineer) fuelLine(f *Frame) []frag {
 		m = e.line("energy", n)
 	}
 	if s.Need >= 0 && f.Race {
-		if s.Short > 0 {
+		if x, ok := e.saveTarget(f, s); ok {
+			e.aw.saving = true
+			m = append(m, e.line("save", x)...)
+		} else if s.Short > 0 {
 			m = append(m, e.line("short", s.amount(s.Short))...)
 		} else {
 			m = append(m, e.line("enough")...)
@@ -683,13 +717,8 @@ func (e *Engineer) flags(f *Frame, now float64) {
 	}
 	edge("red", f.Red, p.Red, pUrgent, 20)
 	edge("fcy", f.FCY, p.FCY, pUrgent, 15)
-	if !f.FCY {
-		edge("yellow", f.Yellow, p.Yellow, pUrgent, 15)
-	}
 	if p.FCY && !f.FCY && f.Green {
 		e.call(now, pUrgent, "fcy", 5, "fcyend")
-	} else if p.Yellow && !f.Yellow && !f.FCY && now-e.flagAt["yellow"] > 3 {
-		e.call(now, pNormal, "yellow", 8, "yellowend")
 	}
 	edge("blue", f.Blue, p.Blue, pUrgent, 25)
 	edge("black", f.Black, p.Black, pUrgent, 30)
@@ -805,10 +834,6 @@ func (e *Engineer) traffic(f *Frame, now float64) {
 		d := o.Pct - me.Pct
 		d -= math.Round(d)
 		m := d * f.TrackLen
-		// stopped or crawling car ahead
-		if f.Speed > 30 && m > 20 && m < 350 && o.Speed >= 0 && o.Speed < 9 && now-e.started > 20 && f.Lap > 0 && e.every(now, fmt.Sprint("slow", o.ID), 30) && e.every(now, "slow", 8) {
-			e.r.say(now, "engineer", pSpotter, "slow", 3, e.line("slow")) // can't wait for a straight
-		}
 		// quicker class coming up behind
 		if me.ClassPace > 0 && o.ClassPace > 0 && o.ClassPace < me.ClassPace*0.985 && m < 0 && f.Speed > 25 {
 			if t := -m / f.Speed; t < 2.5 && t > 0.6 && e.every(now, fmt.Sprint("fast", o.ID), 45) {
@@ -840,19 +865,13 @@ func (e *Engineer) battles(f *Frame, now float64) {
 	if me == nil || !f.Race || dt <= 0 {
 		return
 	}
-	ref := func(p float64) float64 { // how fast a car should be going here
-		if c := e.coach; c != nil && c.Ref != nil && p >= 0 {
-			return float64(c.Ref.V[min(c.n, int(p*float64(c.n)))])
-		}
-		return 0
-	}
 	for i := range f.Cars {
 		o := &f.Cars[i]
 		t := e.cars[o.ID]
 		if t == nil {
 			continue
 		}
-		want := ref(o.Pct)
+		want := e.refV(o.Pct)
 		if o.ClassPace > 0 && me.ClassPace > 0 && o.ClassPace != me.ClassPace {
 			want *= 0.9
 		}
@@ -983,7 +1002,11 @@ func (e *Engineer) race(f *Frame, now float64) {
 		}
 		if o.InPit && !t.inPit && (o.ID == e.idA || o.ID == e.idB) && !f.InPit {
 			if o.ID == e.idB {
-				e.call(now, pNormal, "rivalpit", 15, "pitB")
+				if e.gapB < 4 && e.windowOpen(f) {
+					e.call(now, pUrgent, "rivalpit", 15, "cover")
+				} else {
+					e.call(now, pNormal, "rivalpit", 15, "pitB")
+				}
 			} else {
 				e.call(now, pNormal, "rivalpit", 15, "pitA")
 			}
@@ -995,8 +1018,11 @@ func (e *Engineer) race(f *Frame, now float64) {
 		return
 	}
 	left := e.lapsToGo(f)
-	if len(e.fuelLaps)+len(e.engyLaps) >= 2 && s.Need >= 0 && left > 2 && e.first("fuelplan") {
-		if s.Short > 0 {
+	if len(e.fuelLaps)+len(e.engyLaps) >= 2 && s.Need >= 0 && left > 2 && now-e.lapAt > 3 && e.first("fuelplan") {
+		if x, ok := e.saveTarget(f, s); ok {
+			e.aw.saving = true
+			e.call(now, pNormal, "fuel", 60, "save", x)
+		} else if s.Short > 0 {
 			e.call(now, pNormal, "fuel", 60, "fuelshort", s.amount(s.Short), fLaps(int(s.Laps)))
 		} else {
 			e.call(now, pNormal, "fuel", 60, "fuelok")
@@ -1043,11 +1069,19 @@ func (e *Engineer) pits(f *Frame, now float64) {
 		e.r.say(now, "engineer", pUrgent, "pit", 8, m)
 	}
 	if !f.InPit && p.InPit && f.Speed > 5 {
+		var m []frag
 		if f.HasLimiter && f.Limiter {
-			e.call(now, pUrgent, "pit", 4, "limoff")
-		} else {
-			e.call(now, pNormal, "pit", 8, "out")
+			m = e.line("limoff")
 		}
+		switch n, known := e.coming(f, 5); {
+		case n > 0:
+			m = append(m, e.line("outtraffic")...)
+		case known && len(m) == 0:
+			m = e.line("outclear")
+		case len(m) == 0:
+			m = e.line("out")
+		}
+		e.r.say(now, "engineer", pUrgent, "pit", 5, m)
 	}
 }
 
@@ -1065,7 +1099,7 @@ func (e *Engineer) rejoin(f *Frame) (pos int, ok bool) {
 		}
 		if g := e.gap(o, me); g > 0 {
 			ok = true
-			if g < e.cfg().PitLoss {
+			if g < e.pitLoss() {
 				pos++
 			}
 		}
@@ -1075,6 +1109,7 @@ func (e *Engineer) rejoin(f *Frame) (pos int, ok bool) {
 
 func (e *Engineer) stopLine(f *Frame) []frag {
 	s := e.fuel(f)
+	save, canSave := e.saveTarget(f, s)
 	var m []frag
 	switch {
 	case !s.Known:
@@ -1083,11 +1118,18 @@ func (e *Engineer) stopLine(f *Frame) []frag {
 		m = e.line("stay", fLaps(int(s.Laps)))
 	case s.Short <= 0:
 		m = e.line("nostop")
+	case canSave:
+		return e.line("save", save)
 	default:
 		m = e.line("stop", fLaps(int(s.Laps)), s.amount(s.Short))
 	}
 	if p, ok := e.rejoin(f); ok && f.Race {
 		m = append(m, e.line("rejoin", fPos(p))...)
+		if busy, ok := e.rejoinTraffic(f, e.script.now); ok && busy {
+			m = append(m, e.line("intraffic")...)
+		} else if ok {
+			m = append(m, e.line("inclear")...)
+		}
 	}
 	return m
 }
@@ -1095,6 +1137,9 @@ func (e *Engineer) stopLine(f *Frame) []frag {
 // ask answers a question clicked or spoken.
 func (e *Engineer) ask(q string, now float64) {
 	e.r.note(now, "you", q)
+	if x := strings.ToLower(q); strings.Contains(x, "fuel") || strings.Contains(x, "energy") {
+		e.askedFuel = now
+	}
 	e.r.say(now, "engineer", pUrgent, "answer", 15, e.answer(q))
 }
 
@@ -1142,7 +1187,7 @@ func (e *Engineer) answer(q string) []frag {
 			return e.line("damagesecs", fSecs(int(f.Damage)))
 		}
 		return e.line("yesdamage")
-	case is("box", "pit", "stop", "strategy"):
+	case is("box", "pit", "stop", "strategy", "undercut"):
 		return e.stopLine(f)
 	case is("fuel", "energy"):
 		return e.fuelLine(f)

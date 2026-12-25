@@ -20,6 +20,8 @@ type iracing struct {
 	carName  string
 	sessions map[int]string
 	incLimit int
+	tyre     int
+	wets     map[int]bool // tyre choices: true for a wet
 }
 
 func (s *iracing) name() string    { return "iRacing" }
@@ -139,6 +141,12 @@ func (s *iracing) parse(b []byte, _ [][]byte, _ float64) *Frame {
 	}
 	f.AirT, f.TrackT, f.HasWeather = n("AirTemp"), n("TrackTempCrew"), true
 	f.Rain = n("Precipitation")
+	if w := n("TrackWetness"); w >= 1 { // 1 dry to 7 extremely wet
+		f.Wet = min(1, (w-1)/6)
+	}
+	if len(s.wets) > 0 && has("PlayerTireCompound") {
+		f.OnWets, f.KnowTyres = s.wets[int(n("PlayerTireCompound"))]
+	}
 	f.Damage = n("PitRepairLeft") + n("PitOptRepairLeft")
 	f.Incidents, f.IncidentLimit = int(n("PlayerCarMyIncidentCount")), s.incLimit
 	f.Pos, f.ClassPos = int(n("PlayerCarPosition")), int(n("PlayerCarClassPosition"))
@@ -165,7 +173,7 @@ func (s *iracing) parse(b []byte, _ [][]byte, _ float64) *Frame {
 var reNum = regexp.MustCompile(`[\d.]+`)
 
 func (s *iracing) readInfo(y string) {
-	s.cars, s.sessions, s.incLimit = map[int]Car{}, map[int]string{}, 0
+	s.cars, s.sessions, s.incLimit, s.wets = map[int]Car{}, map[int]string{}, 0, map[int]bool{}
 	section, inDrivers, sess := "", false, -1
 	cur, skip := Car{ID: -1}, false
 	flush := func() {
@@ -220,6 +228,12 @@ func (s *iracing) readInfo(y string) {
 			}
 			if k == "Drivers" {
 				inDrivers = true
+			}
+			switch k {
+			case "TireIndex":
+				s.tyre = atoi()
+			case "TireCompoundType":
+				s.wets[s.tyre] = strings.Contains(strings.ToLower(v), "wet")
 			}
 			if !inDrivers {
 				continue

@@ -65,7 +65,27 @@ func fLitres(n int) frag { return counted(n, 1, 120, "litre") }
 func fSecs(n int) frag   { return counted(n, 1, 120, "second") }
 func fMins(n int) frag   { return counted(n, 1, 120, "minute") }
 func fMetres(n int) frag { return counted((n+2)/5*5, 5, 60, "metre") }
-func fNum(n int) frag    { n = clampI(n, 0, 60); return one(fmt.Sprint(n), words(n)) }
+
+// fFar is how far away something is, in steps of 50.
+func fFar(n int) frag {
+	n = clampI((n+25)/50*50, 100, 600)
+	return one(fmt.Sprintf("%d metres", n), words(n)+" metres")
+}
+
+// fSave is a small amount to save each lap, rounded up.
+func fSave(x float64, energy bool) frag {
+	n := clampI(int(math.Ceil(x*10-0.001)), 1, 30)
+	unit := "litres"
+	if energy {
+		unit = "percent"
+	}
+	say := "point " + ones[n%10]
+	if n >= 10 {
+		say = ones[n/10] + " " + say
+	}
+	return one(fmt.Sprintf("%d.%d %s", n/10, n%10, unit), say+" "+unit)
+}
+func fNum(n int) frag { n = clampI(n, 0, 60); return one(fmt.Sprint(n), words(n)) }
 func fPct(n int) frag {
 	n = clampI(n, 0, 100)
 	return one(fmt.Sprintf("%d percent", n), words(n)+" percent")
@@ -136,6 +156,13 @@ func valueClips() []string {
 		add(fCorner(i))
 		add(fWheel(i))
 	}
+	for i := 100; i <= 600; i += 50 {
+		add(fFar(i))
+	}
+	for i := 1; i <= 30; i++ {
+		add(fSave(float64(i)/10, false))
+		add(fSave(float64(i)/10, true))
+	}
 	for i := -10; i <= 130; i++ {
 		add(fDeg(i))
 	}
@@ -158,6 +185,33 @@ var lines = map[string]line{
 	"fcyend":     {0.6, []string{"Green green green! Go go go!", "We're back to green! Go go go!"}, []string{"Green green green!|Wake up, let's fucking go!"}},
 	"yellow":     {0.3, []string{"Yellow flag. Watch for trouble.", "Yellow, yellow. Something's happened up ahead.", "Yellow flag, yellow flag. Eyes up."}, []string{"Yellow flag.|Some idiot's in the shit up ahead."}},
 	"yellowend":  {0.1, []string{"Yellow's clear. Back to it.", "Track's clear. Push on.", "Yellow's gone. Off you go."}, []string{"Yellow's clear.|Crack the fuck on."}},
+	"yellow1":    {0.3, []string{"Yellow in sector one. Be ready.", "Yellow flag, sector one."}, []string{}},
+	"yellow2":    {0.3, []string{"Yellow in sector two. Be ready.", "Yellow flag, sector two."}, []string{}},
+	"yellow3":    {0.3, []string{"Yellow in sector three. Be ready.", "Yellow flag, sector three."}, []string{}},
+	"stopped":    {0.4, []string{"Stopped car ahead,|{0}", "Car stopped,|{0}"}, []string{}},
+	"slowfar":    {0.4, []string{"Slow car ahead,|{0}", "Car in trouble,|{0}"}, []string{}},
+	"pileup":     {0.6, []string{"Accident ahead,|{0}", "Cars stopped ahead,|{0}"}, []string{}},
+	"slower":     {0.1, []string{"Slower class ahead,|{0}|Pick your moment.", "Traffic ahead,|{0}|Be patient, get the exit."}, []string{}},
+	"slowern":    {0.1, []string{"Slower traffic ahead, a group of them. Pick them off one at a time.", "Group of slower cars coming up. Plan it early."}, []string{}},
+	"backmarker": {0.1, []string{"Backmarker ahead,|{0}", "Lapping this one next,|{0}|He should let you by."}, []string{}},
+	"outtraffic": {0.3, []string{"Traffic behind as you join. Hold your line and let them go.", "Cars coming as you join. Hold your line, tyres are cold."}, []string{}},
+	"outclear":   {0.1, []string{"Clear behind as you join. Cold tyres, build into it.", "Nobody behind you. Take a couple of corners to get the tyres in."}, []string{}},
+	"save":       {0.3, []string{"Save|{0}|a lap and we make the finish.", "We're a touch short. Lift and coast, save|{0}|a lap."}, []string{}},
+	"saved":      {0.3, []string{"That's enough fuel saved. You can push again.", "Good saving. We make the finish from here."}, []string{}},
+	"window":     {0.2, []string{"Pit window's open. One stop gets us home from here.", "We're in the window. We can box any time now."}, []string{}},
+	"undercut":   {0.4, []string{"You're stuck behind him. Box this lap for the undercut, it's clear when you come out.", "Let's try the undercut. Box this lap, clear track on the way out."}, []string{}},
+	"cover":      {0.4, []string{"Car behind has boxed. Pit next lap to cover him.", "He's trying the undercut on us. Box next lap to cover it."}, []string{}},
+	"inclear":    {0.1, []string{"That's clear track.", "You'd have clean air."}, []string{}},
+	"intraffic":  {0.1, []string{"But you'd be in traffic.", "That puts you in traffic."}, []string{}},
+	"tyreson":    {0.2, []string{"Tyres are up to temperature. Push now.", "Tyres are in. Off you go."}, []string{}},
+	"hotfront":   {0.3, []string{"Front tyres are overheating. Ease the entry, less steering.", "Fronts are too hot. Be gentle on the way in."}, []string{}},
+	"hotrear":    {0.3, []string{"Rear tyres are overheating. Easy on the throttle.", "Rears are too hot. Smooth on the power."}, []string{}},
+	"hotbrakes":  {0.4, []string{"Brakes are getting too hot. Lift earlier for a few corners.", "Brake temps are high. Back off a touch and let them cool."}, []string{}},
+	"wets":       {0.4, []string{"It's wet enough for wets. Think about boxing.", "Track's properly wet now. We should be on wet tyres."}, []string{}},
+	"slicks":     {0.3, []string{"Track's drying out. Slicks are nearly there.", "It's coming to slicks. Tell me when you want to box."}, []string{}},
+	"qwait":      {0.1, []string{"Car ahead,|{0}|Drop back and make a gap.", "You're|{0}|off the car ahead. Give yourself some room."}, []string{}},
+	"qgo":        {0.3, []string{"Clear track ahead. This is your lap.", "Good gap in front. Go for it."}, []string{}},
+	"qbehind":    {0.1, []string{"Car behind on a quick lap,|{0}|Let him through."}, []string{}},
 	"blue":       {0.3, []string{"Blue flag. Let him go, don't lose time.", "Blue flag. Quicker car behind, make it easy.", "Blues. Let him by on the straight."}, []string{"Blue flag.|Let the impatient prick through, don't lose time."}},
 	"black":      {0.8, []string{"Black flag. We've got a penalty to serve."}, []string{"Black flag. Penalty to serve.|Yeah, I know. It's bollocks."}},
 	"repair":     {0.7, []string{"Meatball flag. We have to box for repairs."}, []string{"Meatball flag. We have to box for repairs.|Car's fucked, bring it in."}},
@@ -260,33 +314,16 @@ var lines = map[string]line{
 	"test":       {1, []string{"This is your engineer. You're P four. Car ahead, one point four."}, []string{"This is your engineer. You're P four. Car ahead, one point four.|Go and get the bastard."}},
 }
 
-// retired lines are never said. They stay listed so the recordings don't change, which saves everyone
-// downloading 90 MB again. Clear them out the next time new lines are recorded.
-var retired = map[string][]string{
-	"hello":      {"Radio check.|All good here, you beautiful bastard. Let's get stuck in."},
-	"green":      {"Go go go!|Get in amongst the bastards!"},
-	"lastlap":    {"Last lap.|Leave it all out there. Fucking have it.", "Final lap.|One more, you mad bastard. Bring it home."},
-	"win":        {"Chequered flag.|You've fucking won it! Get in! What a drive, you absolute monster!"},
-	"podium":     {"Chequered flag.|{0}|Podium! You absolute fucking weapon!"},
-	"finish":     {"Chequered flag.|{0}|Good graft, mate. You drove the balls off it."},
-	"heat":       {"Engine's running hot.|She's cooking her tits off. Lift early and find clean air."},
-	"upstart":    {"What a launch!|{0}|Had them for fucking breakfast."},
-	"upbattle":   {"Brilliant pass!|{0}|You worked hard for that.", "{0}|Oh, that's fucking beautiful! What a move!", "Get in! You've mugged him!|{0}", "Yes! Fucking yes!|{0}|You worked for that.", "Sent him to the shop!|{0}|Filthy, that.", "Have some of that!|{0}|Now fuck off up the road.", "{0}|You sneaky bastard! What a pass!"},
-	"downbattle": {"He's got you, the bastard.|{0}|Stay right with him.", "Cheeky fucker.|{0}|Get the exit right and return the favour."},
-	"pressure":   {"Car behind,|{0}|He's right up your arse. Good exits.", "Company behind.|{0}|Make that car fucking wide."},
-	"out":        {"You're out.|Tyres are cold as fuck, build into it."},
-	"best":       {"{0}|Personal best. That's the shit I like to see."},
-	"bestbig":    {"{0}|Fucking mega lap! Do that again."},
-	"gapAup":     {"Car ahead,|{0}|You're quicker by|{1}|a lap. Go and mug the fucker."},
-	"gapAcatch":  {"{0}|to the car ahead.|You'll be on him in|{1}", "Car ahead,|{0}|He's shitting himself. You'll have him in about|{1}"},
-	"gapAdown":   {"Car ahead,|{0}|He's pulling away,|{1}|a lap. Pull your fucking finger out."},
-	"early":      {"{0}|is costing you|{1}|Grow a pair and brake|{2}|later."},
-	"late":       {"{0}|is costing you|{1}|You're sending it in like a fucking lunatic. Slow in, fast out."},
-	"slowmid":    {"{0}|is costing you|{1}|You can carry|{2}|more through the middle. Trust the fucking thing."},
-}
+// retired lines are never said. List them here when dropping a line, so the recordings don't change and
+// nobody has to download 90 MB again. Clear them out the next time new lines are recorded.
+var retired = map[string][]string{}
 
 // The spotter puts the information first, every time, in the same words. Swearing only ever comes after it.
 var spotLines = map[string]line{
+	"hold":      {0, []string{"Hold it, hold it. Cars coming.", "Wait, wait. Traffic coming."}, []string{}},
+	"hold1":     {0, []string{"Hold it. One car coming.", "Wait. One car coming."}, []string{}},
+	"hold2":     {0, []string{"Hold it. Two cars coming.", "Wait. Two cars coming."}, []string{}},
+	"go":        {0, []string{"Clear. Go now.", "All clear, go now."}, []string{}},
 	"left":      {0, []string{"Car left."}, []string{}},
 	"right":     {0, []string{"Car right."}, []string{}},
 	"left2":     {0, []string{"Two cars left."}, []string{}},
@@ -490,6 +527,7 @@ func resolve(us []unit, has func(string) bool) []string {
 
 // slotKinds says what goes in the gaps of each line, so whole sentences can be recorded ahead of time.
 var slotKinds = map[string]string{
+	"stopped": "far", "slowfar": "far", "pileup": "far", "slower": "near", "backmarker": "near", "save": "save", "qwait": "near", "qbehind": "near",
 	"podium": "pos", "finish": "pos", "inc": "num", "inclimit": "num num", "puncture": "wheel", "damagesecs": "secs", "wear": "pct wheel", "wearlow": "pct wheel",
 	"warmer": "deg", "cooler": "deg", "fast": "near", "up": "pos", "upstart": "pos", "upbattle": "pos", "upgift": "pos", "uppit": "pos", "down": "pos", "downbattle": "pos", "downoff": "pos", "downpit": "pos", "bestbig": "lap", "pressure": "tenth", "fuelshort": "amount laps", "fuellow": "laps", "need": "amount",
 	"mins": "mins", "togo": "laps", "best": "lap", "lap": "lap", "goodlap": "lap", "offlap": "lap near", "notclean": "lap", "gapA": "gap", "gapAup": "gap tenth", "gapAcatch": "gap laps",
@@ -508,6 +546,11 @@ func domain(k string) (o []frag) {
 	switch k {
 	case "pos":
 		n(1, 40, 1, fPos)
+	case "far":
+		n(100, 600, 50, fFar)
+	case "save":
+		n(1, 20, 1, func(i int) frag { return fSave(float64(i)/10, false) })
+		n(1, 20, 1, func(i int) frag { return fSave(float64(i)/10, true) })
 	case "num":
 		n(1, 30, 1, fNum)
 	case "wheel":

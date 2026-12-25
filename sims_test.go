@@ -55,9 +55,21 @@ func TestLMU(t *testing.T) {
 		b.f64(m+lmuTel.at["fuel"], 44)
 	}
 	b[veh+lmuVeh.size()+lmuVeh.at["player"]] = 1
+	b[veh+lmuVeh.size()+lmuVeh.at["sector"]] = 2 // the game's number for the middle one
+	b[in+lmuInfo.at["sectorFlag"]+2] = 1
+	b[veh+lmuVeh.size()+lmuVeh.at["pitState"]] = 5 // seen on cars at full speed
+	b[veh+2*lmuVeh.size()+lmuVeh.at["pitState"]] = 2
+	b.f64(in+lmuInfo.at["avgWet"], 0.5)
+	b.str(tel+lmuTel.size()+lmuTel.at["fCmpName"], "Wet")
 	f := (&lmu{}).parse(b, nil, 1)
 	if f == nil || !f.Driving || !f.Race || f.Fuel != 44 || f.TimeLeft != 3000 || f.Pos != 2 || f.ClassPos != 2 {
 		t.Fatalf("bad frame %+v", f)
+	}
+	if f.InPit || !f.Cars[2].InPit {
+		t.Error("wrong about who's in the pits")
+	}
+	if !f.HasSectors || f.Sector != 1 || f.SecFlag != [3]bool{2: true} || !f.Yellow || f.Wet != 0.5 || !f.OnWets || !f.KnowTyres {
+		t.Errorf("sector %d flags %v wet %v %v", f.Sector, f.SecFlag, f.Wet, f.OnWets)
 	}
 	if c := f.Cars[2]; math.Abs(c.Z-40) > .01 || math.Abs(c.X) > .01 {
 		t.Errorf("car ahead at %v,%v", c.X, c.Z)
@@ -99,7 +111,7 @@ func TestEVO(t *testing.T) {
 func TestIRacing(t *testing.T) {
 	b := make(buf, 40000)
 	info := "---\nWeekendInfo:\n TrackDisplayName: Spa\n TrackLength: 6.93 km\n WeekendOptions:\n  IncidentLimit: 17\nSessionInfo:\n Sessions:\n - SessionNum: 0\n   SessionType: Practice\n - SessionNum: 1\n   SessionType: Race\n" +
-		"DriverInfo:\n DriverCarIdx: 1\n Drivers:\n - CarIdx: 0\n   UserName: Pace Car\n   CarIsPaceCar: 1\n - CarIdx: 1\n   UserName: Me: Myself\n   CarClassShortName: GT3\n   CarScreenName: Test GT3\n   CarIsPaceCar: 0\n - CarIdx: 2\n   UserName: Rival\n   CarClassShortName: GT3\n"
+		"DriverInfo:\n DriverCarIdx: 1\n DriverTires:\n - TireIndex: 0\n   TireCompoundType: \"Hard\"\n - TireIndex: 1\n   TireCompoundType: \"Wet\"\n Drivers:\n - CarIdx: 0\n   UserName: Pace Car\n   CarIsPaceCar: 1\n - CarIdx: 1\n   UserName: Me: Myself\n   CarClassShortName: GT3\n   CarScreenName: Test GT3\n   CarIsPaceCar: 0\n - CarIdx: 2\n   UserName: Rival\n   CarClassShortName: GT3\n"
 	b.i32(4, 1)
 	b.i32(12, 1)
 	b.i32(16, len(info))
@@ -110,7 +122,7 @@ func TestIRacing(t *testing.T) {
 		typ int
 		v   []float64
 	}{{"SessionNum", 2, []float64{1}}, {"IsOnTrack", 1, []float64{1}}, {"Speed", 4, []float64{50}}, {"CarLeftRight", 2, []float64{4}}, {"FuelLevel", 4, []float64{33}},
-		{"SessionFlags", 3, []float64{0x80000000 | 0x8}}, {"SessionTimeRemain", 5, []float64{1200}}, {"CarIdxTrackSurface", 2, []float64{3, 3, 3}}, {"CarIdxClassPosition", 2, []float64{0, 2, 1}}}
+		{"SessionFlags", 3, []float64{0x80000000 | 0x8}}, {"TrackWetness", 2, []float64{4}}, {"PlayerTireCompound", 2, []float64{1}}, {"SessionTimeRemain", 5, []float64{1200}}, {"CarIdxTrackSurface", 2, []float64{3, 3, 3}}, {"CarIdxClassPosition", 2, []float64{0, 2, 1}}}
 	b.i32(24, len(vars))
 	b.i32(28, 2000)
 	b.i32(32, 2)
@@ -148,6 +160,9 @@ func TestIRacing(t *testing.T) {
 	f := (&iracing{}).parse(b, nil, 0)
 	if f == nil || f.Track != "Spa" || f.TrackLen != 6930 || !f.Race || !f.Driving || f.Fuel != 33 || !f.Yellow || f.TimeLeft != 1200 || f.IncidentLimit != 17 {
 		t.Fatalf("bad frame %+v", f)
+	}
+	if f.Wet != 0.5 || !f.OnWets || !f.KnowTyres || f.HasSectors {
+		t.Errorf("wet %v on wets %v", f.Wet, f.OnWets)
 	}
 	if len(f.Cars) != 2 || f.player() == nil || f.player().Name != "Me: Myself" || f.CarName != "Test GT3" {
 		t.Errorf("cars %+v", f.Cars)
